@@ -41,6 +41,13 @@ ALLOWED_FILES = {
     "/net.js": "net.js",
     "/game.js": "game.js",
     "/assets/meme2.jpg": "assets/meme2.jpg",
+    "/assets/cutscenes/scene_egg.jpg": "assets/cutscenes/scene_egg.jpg",
+    "/assets/cutscenes/scene_hosp1.jpg": "assets/cutscenes/scene_hosp1.jpg",
+    "/assets/cutscenes/scene_hosp2.jpg": "assets/cutscenes/scene_hosp2.jpg",
+    "/assets/cutscenes/scene_road.jpg": "assets/cutscenes/scene_road.jpg",
+    "/assets/cutscenes/scene_bike.jpg": "assets/cutscenes/scene_bike.jpg",
+    "/assets/cutscenes/scene_elder.jpg": "assets/cutscenes/scene_elder.jpg",
+    "/assets/cutscenes/scene_rip.jpg": "assets/cutscenes/scene_rip.jpg",
 }
 
 ROOMS = {}  # code -> Room

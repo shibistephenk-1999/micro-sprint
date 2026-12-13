@@ -456,18 +456,18 @@
     useGadget,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); },
     onBabyMorph: (sw) => {
-      if (sw.isPlayer) playStageCutscene("egg", 2.1, 1.5);
+      if (sw.isPlayer) playStageCutscene("egg", 2.6, 1.8);
     },
     onEnterHospital: (sw) => {
       if (sw.isPlayer) {
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
-        // Dramatic delivery scream + Doctor-to-Mother handoff & Baby Room Escape cutscene!
+        // Dramatic delivery scream + 2-Shot Shonen Anime Doctor-to-Mom & Baby Escape Cutscene!
         BioAudio.birthScream();
-        setTimeout(() => BioAudio.babyCry(true), 850);
-        babyCryCooldown = 4.0;
+        setTimeout(() => BioAudio.babyCry(true), 1900);
+        babyCryCooldown = 4.6;
         shakeMag = Math.max(shakeMag, 11);
-        playStageCutscene("hospital", 3.8, 2.8, () => {
-          babyCryCooldown = 0.6;
+        playStageCutscene("hospital", 4.4, 3.2, () => {
+          babyCryCooldown = 0.5;
           showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 4000);
         });
       }
@@ -476,7 +476,7 @@
       if (sw.isPlayer) {
         BioAudio.honk();
         shakeMag = Math.max(shakeMag, 7);
-        playStageCutscene("road", 2.3, 1.6, () => {
+        playStageCutscene("road", 2.8, 1.9, () => {
           showHospitalBanner("🚗 WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4600);
         });
       }
@@ -501,7 +501,7 @@
       if (sw.isPlayer) {
         BioAudio.levelUp();
         shakeMag = Math.max(shakeMag, 8);
-        playStageCutscene("bike", 2.4, 1.7, () => {
+        playStageCutscene("bike", 3.0, 2.1, () => {
           showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC! 🏁", 4400);
         });
       }
@@ -509,7 +509,7 @@
     onGrowOld: (sw) => {
       if (sw.isPlayer) {
         BioAudio.levelUp();
-        playStageCutscene("elder", 2.4, 1.7, () => {
+        playStageCutscene("elder", 3.0, 2.1, () => {
           showHospitalBanner("👴 AGE 80+ GOLDEN YEARS! WALK TO THE PEARLY GATES AT AGE 100! ☁️", 4400);
         });
       }
@@ -871,13 +871,13 @@
         ui.boostHud.classList.remove("hidden");
         if (isTouchDevice) ui.touchHud.classList.remove("hidden");
         BioAudio.beep(true);
-        // If starting directly in 3D Hospital Escape, trigger the delivery scream + Mom's-hands escape cutscene right on GO!
+        // If starting directly in 3D Hospital Escape, trigger the delivery scream + 2-shot anime escape cutscene right on GO!
         if (player && player.inHospital && !player.onRoad) {
           BioAudio.birthScream();
-          setTimeout(() => BioAudio.babyCry(true), 850);
-          babyCryCooldown = 4.0;
-          playStageCutscene("hospital", 3.8, 2.8, () => {
-            babyCryCooldown = 0.6;
+          setTimeout(() => BioAudio.babyCry(true), 1900);
+          babyCryCooldown = 4.6;
+          playStageCutscene("hospital", 4.4, 3.2, () => {
+            babyCryCooldown = 0.5;
             showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 3800);
           });
         }

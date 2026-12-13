@@ -1,14 +1,15 @@
 /**
- * cutscenes.js — 60 FPS Widescreen Animated Mini-Movie Cutscenes for Micro Sprint!
- * Plays crisp, funny cartoon animations between every life stage:
- *   1. "egg"      — Swimmer rockets into Golden Egg -> Baby Morph!
- *   2. "hospital" — Delivery Room "AAAAAHHH!!" -> Runaway Baby escapes shocked Doctor!
- *   3. "road"     — Glass Doors burst open -> Baby looks left as Semi-Truck blasts past!
- *   4. "bike"     — "10 YEARS LATER..." Time-lapse -> Kid pops a wheelie on a Bicycle!
- *   5. "elder"    — "70 YEARS LATER..." Clock spins -> Elder with glasses & cane in Sunset Park!
- *   6. "rip"      — "AGE 100 · R.I.P." -> Marble Tombstone + smiling Angel floating up to heaven!
+ * cutscenes.js — 60 FPS Shonen Anime Widescreen Cutscene Engine for Micro Sprint!
+ * Combines studio-grade cel-shaded anime keyframe art with real-time sakuga effects:
+ *   - 2.5D Ken Burns camera zooms, Dutch tilts, whip-pans & impact screen shakes
+ *   - 2-shot edited Delivery Room breakout (Doctor hands baby to Mom -> SMASH CUT -> Baby leaps out!)
+ *   - Radial manga speed-lines, white impact flash frames, floating anime petals/sparks
+ *   - JoJo/Shonen Katakana SFX overlays (ゴゴゴ / ドドド / バン!!) & crisp anime subtitles
  */
 const BioCutscenes = (() => {
+  const ASSET_KEYS = ["egg", "hosp1", "hosp2", "road", "bike", "elder", "rip"];
+  const images = {};
+
   let overlay = null;
   let canvas = null;
   let ctx = null;
@@ -17,11 +18,29 @@ const BioCutscenes = (() => {
   let enabled = true;
   let activeKind = null;
   let elapsed = 0;
-  let duration = 2.6;
-  let color = "#5ef2ff";
+  let duration = 3.2;
+  let accentColor = "#5ef2ff";
   let onDoneCb = null;
   let rafId = 0;
   let lastTs = 0;
+
+  // Deterministic sparks/petals pool for 60 FPS sakuga overlays
+  const sparks = Array.from({ length: 34 }, (_, i) => ({
+    x: (i * 97) % 960,
+    y: (i * 53) % 540,
+    vx: 140 + (i % 7) * 55,
+    vy: -40 + (i % 5) * 24,
+    r: 2 + (i % 4) * 1.4,
+    ph: i * 0.7
+  }));
+
+  function preload() {
+    for (const k of ASSET_KEYS) {
+      const img = new Image();
+      img.src = `assets/cutscenes/scene_${k}.jpg`;
+      images[k] = img;
+    }
+  }
 
   function init() {
     overlay = document.getElementById("cutscene-overlay");
@@ -29,6 +48,7 @@ const BioCutscenes = (() => {
     skipBtn = document.getElementById("btn-skip-cutscene");
     if (!overlay || !canvas) return;
     ctx = canvas.getContext("2d");
+    preload();
     if (skipBtn) skipBtn.onclick = finish;
     overlay.addEventListener("click", (e) => {
       if (e.target === skipBtn) return;
@@ -46,8 +66,8 @@ const BioCutscenes = (() => {
       return;
     }
     activeKind = kind;
-    color = opts.color || "#5ef2ff";
-    duration = opts.duration || 2.6;
+    accentColor = opts.color || "#5ef2ff";
+    duration = opts.duration || (kind === "hospital" ? 4.2 : 3.0);
     onDoneCb = opts.onDone || null;
     elapsed = 0;
     lastTs = 0;
@@ -74,94 +94,153 @@ const BioCutscenes = (() => {
     elapsed += dt;
     const t = Math.min(1, elapsed / duration);
     drawFrame(t);
-    if (elapsed >= duration) {
-      finish();
-    } else {
-      rafId = requestAnimationFrame(tick);
-    }
+    if (elapsed >= duration) finish();
+    else rafId = requestAnimationFrame(tick);
   }
 
-  function drawTitleBanner(W, H, t, eyebrow, mainTitle, accent) {
-    // Cinematic top & bottom black letterbox bars
-    const barH = 54;
-    ctx.fillStyle = "#04070d";
+  // Draws an anime keyframe with cinematic Ken Burns zoom, pan, tilt & camera shake
+  function drawAnimeShot(key, W, H, { zoom0 = 1.04, zoom1 = 1.18, panX0 = 0, panX1 = 0, panY0 = 0, panY1 = 0, tilt = 0, shake = 0 }, p) {
+    const img = images[key];
+    const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 2.2);
+    const zoom = zoom0 + (zoom1 - zoom0) * ease;
+    const px = panX0 + (panX1 - panX0) * ease;
+    const py = panY0 + (panY1 - panY0) * ease;
+    const sx = shake > 0 ? (Math.random() - 0.5) * shake : 0;
+    const sy = shake > 0 ? (Math.random() - 0.5) * shake : 0;
+
+    ctx.save();
+    ctx.translate(W / 2 + px + sx, H / 2 + py + sy);
+    if (tilt) ctx.rotate(tilt);
+    ctx.scale(zoom, zoom);
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const sc = Math.max(W / iw, H / ih);
+      const dw = iw * sc, dh = ih * sc;
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+    } else {
+      const g = ctx.createRadialGradient(0, 0, 20, 0, 0, W * 0.6);
+      g.addColorStop(0, "#1e293b"); g.addColorStop(1, "#050d17");
+      ctx.fillStyle = g;
+      ctx.fillRect(-W / 2, -H / 2, W, H);
+    }
+    ctx.restore();
+  }
+
+  // Classic anime radial manga speed-lines around screen edges!
+  function drawSpeedLines(W, H, intensity = 0.55, col = "rgba(255,255,255,0.42)") {
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.strokeStyle = col;
+    const count = 48;
+    const spin = Math.floor(elapsed * 24) * 0.13;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + spin;
+      const inner = 210 + ((i * 37) % 115) * (1.25 - intensity * 0.4);
+      const outer = 620;
+      ctx.lineWidth = (i % 3 === 0 ? 3.2 : 1.5) * intensity;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Floating Japanese Katakana anime SFX (ゴゴゴ / ドドド / バン!!)
+  function drawKatakanaSFX(x, y, text, fillCol, scale = 1, jitter = 3) {
+    ctx.save();
+    const jx = (Math.random() - 0.5) * jitter;
+    const jy = (Math.random() - 0.5) * jitter;
+    ctx.translate(x + jx, y + jy);
+    ctx.rotate(-0.14);
+    ctx.scale(scale, scale);
+    ctx.font = "900 48px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "#090a0f";
+    ctx.strokeText(text, 0, 0);
+    ctx.fillStyle = fillCol;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // Ambient sakuga sparks / autumn petals / glowing motes
+  function drawSakugaParticles(W, H, col, mode = "spark") {
+    ctx.save();
+    ctx.fillStyle = col;
+    for (const s of sparks) {
+      const px = ((s.x + elapsed * s.vx) % (W + 40)) - 20;
+      const py = ((s.y + elapsed * s.vy + Math.sin(elapsed * 4 + s.ph) * 20 + H) % (H - 110)) + 55;
+      ctx.globalAlpha = 0.45 + Math.sin(elapsed * 7 + s.ph) * 0.35;
+      if (mode === "petal") {
+        ctx.beginPath();
+        ctx.ellipse(px, py, s.r * 2.1, s.r * 0.9, elapsed * 2 + s.ph, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(px, py, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawAnimeChrome(W, H, t, epTag, jpTag, subtitle, accent) {
+    // Cinematic vignette + crisp widescreen black letterbox bars
+    const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, W * 0.65);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.48)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    const barH = 58;
+    ctx.fillStyle = "#05070c";
     ctx.fillRect(0, 0, W, barH);
     ctx.fillRect(0, H - barH, W, barH);
 
-    // Subtle film progress bar
+    // Sleek glowing episode progress bar
     ctx.fillStyle = accent;
-    ctx.fillRect(0, H - 5, W * t, 5);
+    ctx.fillRect(0, H - 4, W * t, 4);
 
-    // Dramatic animated title slam in bottom letterbox / lower third
-    const pop = Math.min(1, t / 0.22);
-    const ease = 1 - Math.pow(1 - pop, 3);
+    // Top-left Shonen Episode Slash Card
+    const slide = Math.min(1, t / 0.16);
+    const ease = 1 - Math.pow(1 - slide, 3);
     ctx.save();
-    ctx.globalAlpha = ease;
-    ctx.textAlign = "center";
-    ctx.font = "800 15px system-ui, sans-serif";
+    ctx.translate(-120 * (1 - ease), 0);
     ctx.fillStyle = accent;
-    ctx.fillText(eyebrow, W / 2, H - 31 + (1 - ease) * 14);
-    ctx.font = "900 26px system-ui, sans-serif";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(mainTitle, W / 2, H - 10 + (1 - ease) * 14);
-    ctx.restore();
-  }
-
-  function drawSpeech(x, y, text, bg = "#ffffff", fg = "#111827") {
-    ctx.save();
-    ctx.font = "900 18px system-ui, sans-serif";
-    const w = Math.max(110, ctx.measureText(text).width + 28);
-    ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - 22, w, 38, 14);
+    ctx.moveTo(0, 12); ctx.lineTo(295, 12); ctx.lineTo(275, 44); ctx.lineTo(0, 44); ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = "#111827";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = fg;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, x, y - 3);
+    ctx.fillStyle = "#070b14";
+    ctx.font = "900 14px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(epTag, 14, 33);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "800 14px system-ui, sans-serif";
+    ctx.fillText(jpTag, 304, 33);
     ctx.restore();
+
+    // Crisp authentic Anime Subtitle inside bottom letterbox!
+    if (subtitle) {
+      ctx.save();
+      ctx.font = "800 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(subtitle, W / 2, H - barH / 2 - 1);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(subtitle, W / 2, H - barH / 2 - 1);
+      ctx.restore();
+    }
   }
 
-  function drawCartoonBaby(x, y, scale, crying, phase) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    // Diaper body
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath(); ctx.ellipse(-10, 12, 22, 16, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = color;
-    ctx.fillRect(-20, 4, 24, 9);
-    // Crawling limbs
-    const k = Math.sin(phase * 16) * 8;
-    ctx.fillStyle = "#ffd5b8";
-    ctx.beginPath(); ctx.arc(10 + k, 24, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(-22 - k, 24, 7, 0, Math.PI * 2); ctx.fill();
-    // Big round baby head
-    ctx.beginPath(); ctx.arc(18, -6, 22, 0, Math.PI * 2); ctx.fill();
-    // Rosy cheek + eyes
-    ctx.fillStyle = "#ff8fa3";
-    ctx.beginPath(); ctx.arc(24, 0, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#111827";
-    ctx.beginPath(); ctx.arc(26, -11, 3.2, 0, Math.PI * 2); ctx.fill();
-    if (crying) {
-      // Open crying mouth + flying comic tear streams!
-      ctx.fillStyle = "#ef4444";
-      ctx.beginPath(); ctx.ellipse(28, 3, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#38bdf8";
-      for (let i = 0; i < 3; i++) {
-        const tx = 14 - ((phase * 90 + i * 22) % 55);
-        const ty = -10 + Math.sin(phase * 12 + i) * 6;
-        ctx.beginPath(); ctx.arc(tx, ty, 3.5, 0, Math.PI * 2); ctx.fill();
-      }
-    } else {
-      // Cute pacifier
-      ctx.strokeStyle = color; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(36, 1, 5, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.restore();
+  function drawImpactFlash(W, H, amount) {
+    if (amount <= 0.01) return;
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.92, amount)})`;
+    ctx.fillRect(0, 0, W, H);
   }
 
   function drawFrame(t) {
@@ -170,283 +249,112 @@ const BioCutscenes = (() => {
     ctx.clearRect(0, 0, W, H);
 
     if (activeKind === "egg") {
-      // SCENE 1: Swimmer rockets into glowing Golden Egg -> Flash -> Baby Pops Out!
-      const bg = ctx.createRadialGradient(W / 2, H / 2, 30, W / 2, H / 2, 520);
-      bg.addColorStop(0, "#1d3557"); bg.addColorStop(1, "#050d17");
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-
-      if (t < 0.48) {
-        const p = t / 0.48;
-        // Glowing golden Egg on right
-        const ex = W * 0.68, ey = H * 0.48;
-        const eg = ctx.createRadialGradient(ex, ey, 10, ex, ey, 95);
-        eg.addColorStop(0, "#fff8d6"); eg.addColorStop(0.55, "#ffd166"); eg.addColorStop(1, "rgba(255,209,102,0)");
-        ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(ex, ey, 95, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#ffe58f"; ctx.beginPath(); ctx.arc(ex, ey, 58, 0, Math.PI * 2); ctx.fill();
-
-        // Speeding swimmer rocketing straight into Egg!
-        const sx = W * 0.12 + p * (ex - W * 0.12);
-        const sy = ey + Math.sin(p * 18) * 14;
-        ctx.strokeStyle = color; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.moveTo(sx - 68, sy + Math.sin(p * 26) * 10); ctx.lineTo(sx, sy); ctx.stroke();
-        ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(sx, sy, 22, 13, 0, 0, Math.PI * 2); ctx.fill();
-      } else {
-        const p = (t - 0.48) / 0.52;
-        // Golden sunburst + bouncing newborn baby!
-        const r = 60 + p * 260;
-        ctx.fillStyle = `rgba(255, 220, 120, ${Math.max(0, 0.7 - p * 0.65)})`;
-        ctx.beginPath(); ctx.arc(W / 2, H * 0.46, r, 0, Math.PI * 2); ctx.fill();
-        drawCartoonBaby(W / 2 - 15, H * 0.47 - Math.abs(Math.sin(p * 8)) * 18, 1.85, false, elapsed);
-        drawSpeech(W / 2, H * 0.24, "👶 BABY MODE ACTIVATED!", "#fef08a");
-      }
-      drawTitleBanner(W, H, t, "STAGE 2 CUTSCENE", "🥚 MORPHED INTO A BABY!", "#ffd166");
+      drawAnimeShot("egg", W, H, { zoom0: 1.03, zoom1: 1.24, panX0: -24, panX1: 28, shake: t > 0.35 && t < 0.65 ? 10 : 0 }, t);
+      drawSpeedLines(W, H, 0.72, "rgba(255, 232, 130, 0.42)");
+      drawSakugaParticles(W, H, "#ffd166", "spark");
+      if (t > 0.3) drawKatakanaSFX(W * 0.78, H * 0.30, "バァン!!", "#ffd166", 1.05, 5);
+      drawImpactFlash(W, H, Math.max(0, 1 - t * 6.5) + (t > 0.42 && t < 0.56 ? (1 - Math.abs(t - 0.48) / 0.08) * 0.75 : 0));
+      drawAnimeChrome(W, H, t, "STAGE 02 // AWAKENING", "第2話 · 誕生", t < 0.5 ? "「 Reaching the Golden Egg...!! 」" : "「 NEW LIFE AWAKENED — BABY MODE! 」", "#ffd166");
       return;
     }
 
     if (activeKind === "hospital") {
-      // SCENE 2 (3-Beat Choreography):
-      // Beat 1 (0.00-0.34): Doctor holds newborn baby up proudly -> hands baby to Mom!
-      // Beat 2 (0.34-0.64): Mother lovingly holds baby in her hands ("AW SO CUTE!")
-      // Beat 3 (0.64-1.00): Baby leaps out of Mom's hands & bolts out the Delivery Room Door!
-      ctx.fillStyle = "#e6f9f5"; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = "#9cd5ce"; ctx.fillRect(0, H * 0.56, W, H * 0.44);
-      ctx.fillStyle = "#d8ece8"; ctx.fillRect(0, H * 0.72, W, H * 0.28);
-
-      // Delivery Room Wall Cross + Overhead Surgical Lamp
-      ctx.fillStyle = "#ef4444";
-      ctx.fillRect(W * 0.12 - 9, H * 0.20, 18, 52);
-      ctx.fillRect(W * 0.12 - 26, H * 0.20 + 17, 52, 18);
-      ctx.fillStyle = "#94a3b8"; ctx.fillRect(W * 0.34 - 5, 54, 10, 44);
-      ctx.fillStyle = "#fef9c3";
-      ctx.beginPath(); ctx.ellipse(W * 0.34, 106, 52, 14, 0, 0, Math.PI * 2); ctx.fill();
-
-      // Openable Delivery Room EXIT Door on the far right!
-      const doorOpen = t > 0.78 ? Math.min(1, (t - 0.78) / 0.15) : 0;
-      const doorX = W - 125;
-      ctx.fillStyle = "#0f172a"; ctx.fillRect(doorX, H * 0.26, 84, H * 0.46); // dark hallway beyond door
-      ctx.fillStyle = "#16a34a"; ctx.fillRect(doorX + 10, H * 0.18, 64, 24);
-      ctx.fillStyle = "#ffffff"; ctx.font = "900 13px system-ui"; ctx.textAlign = "center";
-      ctx.fillText("EXIT →", doorX + 42, H * 0.18 + 16);
-      // Swinging hospital door panel
-      ctx.fillStyle = "#3b82f6";
-      ctx.fillRect(doorX + doorOpen * 64, H * 0.26, Math.max(12, 84 * (1 - doorOpen * 0.78)), H * 0.46);
-
-      // Hospital Delivery Bed + Mother on Left
-      const bedX = 95, bedY = H * 0.60;
-      ctx.fillStyle = "#cbd5e1"; ctx.fillRect(bedX, bedY, 245, 34);
-      ctx.fillStyle = "#64748b"; ctx.fillRect(bedX + 14, bedY + 34, 14, 48); ctx.fillRect(bedX + 218, bedY + 34, 14, 48);
-      ctx.fillStyle = "#0ea5e9"; ctx.fillRect(bedX + 55, bedY - 32, 185, 38); // blanket
-      // Mother sitting up slightly on bed with outstretched arms!
-      const momX = bedX + 68, momY = bedY - 46;
-      ctx.fillStyle = "#f472b6"; ctx.fillRect(momX - 20, momY + 8, 42, 42); // hospital gown
-      ctx.fillStyle = "#ffd5b8"; ctx.beginPath(); ctx.arc(momX, momY - 12, 24, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#3b2314"; ctx.beginPath(); ctx.arc(momX - 4, momY - 18, 25, Math.PI * 0.85, Math.PI * 2.05); ctx.fill();
-      // Mother's arms reaching forward to hold the baby!
-      ctx.strokeStyle = "#ffd5b8"; ctx.lineWidth = 11; ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(momX + 14, momY + 18);
-      ctx.lineTo(momX + 68, momY + (t > 0.66 ? -4 : 18));
-      ctx.stroke();
-
-      // Doctor standing beside bed (hands baby from right -> left to Mother!)
-      const docX = bedX + 315, docY = H * 0.50;
-      ctx.fillStyle = "#ffffff"; ctx.fillRect(docX - 24, docY, 48, 92);
-      ctx.fillStyle = "#1e293b"; ctx.fillRect(docX - 20, docY + 92, 16, 42); ctx.fillRect(docX + 4, docY + 92, 16, 42);
-      ctx.fillStyle = "#ffd5b8"; ctx.beginPath(); ctx.arc(docX, docY - 22, 22, 0, Math.PI * 2); ctx.fill();
-      // Doctor's arms reaching toward Mother during handoff!
-      const handReach = t < 0.34 ? (t / 0.34) : (t < 0.64 ? 1 : 0.2);
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 11;
-      ctx.beginPath();
-      ctx.moveTo(docX - 18, docY + 20);
-      ctx.lineTo(docX - 28 - handReach * 95, docY + 14 - (t > 0.66 ? 26 : 0));
-      ctx.stroke();
-
-      // Animate the Baby through all 3 beats!
-      let bx, by, bScale = 1.15;
-      if (t < 0.34) {
-        // Beat 1: Doctor holds baby & hands baby across to Mother's hands!
-        const p = t / 0.34;
-        bx = (docX - 38) - p * ((docX - 38) - (momX + 78));
-        by = (docY + 8) - Math.sin(p * Math.PI) * 28;
-        drawSpeech(docX + 20, H * 0.25, "👨‍⚕️ HERE IS YOUR BABY!", "#dcfce7");
-        if (p < 0.55) drawSpeech(momX + 25, H * 0.25, "🗣️ AAAAAHHH!!", "#ffe4e6", "#be123c");
-      } else if (t < 0.64) {
-        // Beat 2: Baby nestled gently in Mother's hands — then gets sneaky!
-        const p = (t - 0.34) / 0.30;
-        bx = momX + 78;
-        by = momY + 12 + Math.sin(p * 12) * 3;
-        drawSpeech(momX + 35, H * 0.24, "🤱 AW, MY SWEET BABY!", "#fce7f3", "#9d174d");
-        if (p > 0.6) drawSpeech(bx + 20, by - 44, "😈 HEHE... BYE!!", "#fef08a");
+      // EPIC 2-SHOT ANIME DELIVERY BREAKOUT CUTSCENE!
+      if (t < 0.48) {
+        // SHOT 1: Warm dramatic anime handoff — Doctor gently hands newborn into Mother's hands!
+        const p = t / 0.48;
+        drawAnimeShot("hosp1", W, H, { zoom0: 1.02, zoom1: 1.15, panX0: -18, panX1: 16, panY0: 8, panY1: -8 }, p);
+        drawSakugaParticles(W, H, "#fef08a", "spark");
+        const sub = p < 0.52
+          ? "Doctor: \"Congratulations... a strong, healthy baby!\""
+          : "Mother: \"Welcome to the world, my sweet little angel...\"";
+        drawImpactFlash(W, H, Math.max(0, 1 - p * 5));
+        drawAnimeChrome(W, H, t, "STAGE 03 // MATERNITY WARD", "第3話 · 脱出", sub, "#38ef7d");
       } else {
-        // Beat 3: Baby LEAPS out of Mother's hands & sprints straight out the Delivery Room Door!
-        const p = (t - 0.64) / 0.36;
-        const startBx = momX + 78, endBx = W - 25;
-        bx = startBx + p * (endBx - startBx);
-        const hop = p < 0.35 ? Math.sin((p / 0.35) * Math.PI) * 75 : Math.abs(Math.sin(p * 26)) * 14;
-        by = (momY + 12) + Math.min(1, p / 0.35) * (H * 0.65 - (momY + 12)) - hop;
-        bScale = 1.25;
-        drawSpeech(momX + 40, H * 0.24, "😱 WAIT! COME BACK!", "#ffe4e6", "#be123c");
-        drawSpeech(docX + 35, H * 0.24, "👨‍⚕️ STOP THAT BABY!!", "#fef08a");
+        // SMASH CUT -> SHOT 2: Fierce crying anime baby LEAPS out of Mother's hands toward the Exit Door!
+        const p = (t - 0.48) / 0.52;
+        const flash = Math.max(0, 1 - p * 6.5);
+        drawAnimeShot("hosp2", W, H, { zoom0: 1.18, zoom1: 1.03, panX0: -32, panX1: 24, tilt: -0.025, shake: p < 0.35 ? 14 : 4 }, p);
+        drawSpeedLines(W, H, 0.85, "rgba(255, 255, 255, 0.52)");
+        drawSakugaParticles(W, H, "#38bdf8", "spark");
+        drawKatakanaSFX(W * 0.20, H * 0.30, "ゴゴゴ!!", "#f43f5e", 1.05, 6);
+        drawKatakanaSFX(W * 0.80, H * 0.34, "ドドド!", "#facc15", 0.95, 5);
+        const sub = p < 0.48
+          ? "Baby: \"WAAAAH!! NOT STAYING IN THIS CRIB!!\""
+          : "Doctor: \"WAIT— IT JUMPED OUT OF HER HANDS!! CATCH THAT BABY!!\"";
+        drawImpactFlash(W, H, flash);
+        drawAnimeChrome(W, H, t, "STAGE 03 // HOSPITAL ESCAPE", "第3話 · 脱走", sub, "#f43f5e");
       }
-
-      drawCartoonBaby(bx, by, bScale, true, elapsed);
-      drawTitleBanner(W, H, t, "DELIVERY ROOM CUTSCENE · STAGE 3", "🏥 ESCAPED MOM'S HANDS — RUN OUT OF THE HOSPITAL!", "#38ef7d");
       return;
     }
 
     if (activeKind === "road") {
-      // SCENE 3: Hospital Exit Doors open -> Baby looks left -> Giant Semi-Truck blasts past!
-      ctx.fillStyle = "#7dd3fc"; ctx.fillRect(0, 0, W, H * 0.52);
-      ctx.fillStyle = "#1e293b"; ctx.fillRect(0, H * 0.52, W, H * 0.48);
-      // Dashed yellow highway lines
-      ctx.fillStyle = "#facc15";
-      for (let x = 20; x < W; x += 80) ctx.fillRect(x, H * 0.72, 46, 7);
-
-      // Baby standing nervously on sidewalk edge
-      drawCartoonBaby(W * 0.5, H * 0.50, 1.35, false, elapsed);
-      drawSpeech(W * 0.5, H * 0.28, "👀 LOOK LEFT!!", "#fef08a");
-
-      // Giant Red Semi-Truck roaring across from LEFT -> RIGHT!
-      const truckX = -260 + t * (W + 520);
-      ctx.fillStyle = "#f8fafc"; ctx.fillRect(truckX, H * 0.56, 210, 88);
-      ctx.fillStyle = "#ef4444"; ctx.fillRect(truckX, H * 0.62, 210, 22);
-      ctx.fillRect(truckX + 212, H * 0.59, 72, 76);
-      ctx.fillStyle = "#7dd3fc"; ctx.fillRect(truckX + 244, H * 0.61, 32, 30);
-      ctx.fillStyle = "#0f172a";
-      [truckX + 36, truckX + 165, truckX + 252].forEach((wx) => {
-        ctx.beginPath(); ctx.arc(wx, H * 0.74, 18, 0, Math.PI * 2); ctx.fill();
-      });
-      if (t > 0.28 && t < 0.78) {
-        drawSpeech(Math.min(W - 110, Math.max(110, truckX + 240)), H * 0.46, "🚛 HONK!!", "#facc15");
-      }
-      drawTitleBanner(W, H, t, "STAGE 4 · 3D HIGHWAY", "🚗 CROSS THE ROAD — DON'T GET HIT!", "#facc15");
+      drawAnimeShot("road", W, H, { zoom0: 1.04, zoom1: 1.2, panX0: -35, panX1: 35, tilt: 0.015, shake: t > 0.25 && t < 0.72 ? 12 : 3 }, t);
+      drawSpeedLines(W, H, 0.78, "rgba(250, 204, 21, 0.42)");
+      drawSakugaParticles(W, H, "#facc15", "spark");
+      drawKatakanaSFX(W * 0.78, H * 0.28, "ブォォン!!", "#facc15", 0.92, 6);
+      drawImpactFlash(W, H, Math.max(0, 1 - t * 6));
+      drawAnimeChrome(W, H, t, "STAGE 04 // HIGHWAY GAUNTLET", "第4話 · 横断", "「 Look LEFT! Dodge the Semi-Trucks — one hit sends you back! 」", "#facc15");
       return;
     }
 
     if (activeKind === "bike") {
-      // SCENE 4: "10 YEARS LATER..." -> Growth Spurt -> Kid riding Bicycle down city road!
-      ctx.fillStyle = "#0ea5e9"; ctx.fillRect(0, 0, W, H * 0.55);
-      ctx.fillStyle = "#334155"; ctx.fillRect(0, H * 0.55, W, H * 0.45);
-      // City skyline silhouette
-      ctx.fillStyle = "#1e3a5f";
-      [60, 170, 290, 440, 580, 710].forEach((bx, i) => {
-        const bh = 90 + (i % 3) * 45;
-        ctx.fillRect(bx, H * 0.55 - bh, 82, bh);
-      });
-
-      if (t < 0.42) {
-        const yr = Math.min(10, Math.max(1, Math.ceil((t / 0.42) * 10)));
-        ctx.fillStyle = "rgba(4, 12, 24, 0.72)";
-        ctx.fillRect(0, 0, W, H);
+      if (t < 0.28) {
+        // Dramatic Anime Time-Skip Intertitle Card!
+        const p = t / 0.28;
+        ctx.fillStyle = "#050914"; ctx.fillRect(0, 0, W, H);
+        drawSpeedLines(W, H, 0.4, "rgba(56, 189, 248, 0.28)");
+        ctx.save();
         ctx.textAlign = "center";
         ctx.fillStyle = "#38bdf8";
-        ctx.font = "900 54px system-ui, sans-serif";
-        ctx.fillText(`⏳ ${yr} YEARS LATER...`, W / 2, H * 0.48);
-      } else {
-        const p = (t - 0.42) / 0.58;
-        const kx = -80 + p * (W + 140);
-        const ky = H * 0.66;
-        // Cartoon Bike + Kid popping a wheelie!
-        ctx.save();
-        ctx.translate(kx, ky);
-        ctx.rotate(-0.14);
-        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.arc(-32, 16, 22, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(32, 16, 22, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = color; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.moveTo(-32, 16); ctx.lineTo(0, -14); ctx.lineTo(32, 16); ctx.moveTo(0, -14); ctx.lineTo(22, -26); ctx.stroke();
-        // Kid torso & head + helmet
-        ctx.fillStyle = color; ctx.fillRect(-16, -54, 28, 38);
-        ctx.fillStyle = "#ffd5b8"; ctx.beginPath(); ctx.arc(2, -72, 18, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(2, -76, 20, Math.PI, Math.PI * 2); ctx.fill();
+        ctx.font = "900 18px system-ui, sans-serif";
+        ctx.fillText("— 10 YEARS LATER —", W / 2, H * 0.40);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 56px system-ui, sans-serif";
+        ctx.fillText("十年後...", W / 2, H * 0.54);
         ctx.restore();
-        drawSpeech(Math.min(W - 120, Math.max(120, kx)), H * 0.30, "🚲 RING-RING! OUTTA MY WAY!", "#fef08a");
+        drawAnimeChrome(W, H, t, "STAGE 05 // TIME SKIP", "第5話 · 疾走", "「 Ten years later... time to hit the city highway! 」", "#38bdf8");
+      } else {
+        const p = (t - 0.28) / 0.72;
+        drawAnimeShot("bike", W, H, { zoom0: 1.03, zoom1: 1.22, panX0: -26, panX1: 26, tilt: -0.02, shake: p < 0.3 ? 9 : 3 }, p);
+        drawSpeedLines(W, H, 0.85, "rgba(56, 189, 248, 0.48)");
+        drawSakugaParticles(W, H, "#38bdf8", "spark");
+        drawKatakanaSFX(W * 0.22, H * 0.29, "ギュイーン!!", "#38bdf8", 0.9, 5);
+        drawImpactFlash(W, H, Math.max(0, 1 - p * 6.5));
+        drawAnimeChrome(W, H, t, "STAGE 05 // KID BIKE DRIFT", "第5話 · 疾走", "Kid: \"Watch this! Weaving straight through city traffic!\"", "#38bdf8");
       }
-      drawTitleBanner(W, H, t, "STAGE 5 · AGE 10 → 79", "🚲 KID BIKE FORWARD TRAFFIC RUSH!", "#38bdf8");
       return;
     }
 
     if (activeKind === "elder") {
-      // SCENE 5: "70 YEARS LATER..." -> Sunset Park -> Elder with white hair & walking cane!
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, "#7c2d12"); sky.addColorStop(0.55, "#f59e0b"); sky.addColorStop(1, "#fde68a");
-      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = "#166534"; ctx.fillRect(0, H * 0.64, W, H * 0.36);
-
-      // Drifting autumn leaves
-      ctx.fillStyle = "#ea580c";
-      for (let i = 0; i < 14; i++) {
-        const lx = (W - ((elapsed * 140 + i * 95) % (W + 60)));
-        const ly = 70 + ((i * 53 + Math.sin(elapsed * 3 + i) * 24) % (H * 0.55));
-        ctx.beginPath(); ctx.ellipse(lx, ly, 9, 4, elapsed + i, 0, Math.PI * 2); ctx.fill();
-      }
-
-      if (t < 0.38) {
-        const ageNum = Math.min(80, Math.round(18 + (t / 0.38) * 62));
-        ctx.fillStyle = "rgba(20, 10, 4, 0.66)"; ctx.fillRect(0, 0, W, H);
+      if (t < 0.26) {
+        ctx.fillStyle = "#140905"; ctx.fillRect(0, 0, W, H);
+        ctx.save();
         ctx.textAlign = "center";
-        ctx.fillStyle = "#fde68a";
+        ctx.fillStyle = "#f59e0b";
+        ctx.font = "900 18px system-ui, sans-serif";
+        ctx.fillText("— 70 YEARS LATER · AGE 80+ —", W / 2, H * 0.40);
+        ctx.fillStyle = "#fef3c7";
         ctx.font = "900 54px system-ui, sans-serif";
-        ctx.fillText(`🕰️ AGE ${ageNum}...`, W / 2, H * 0.48);
-      } else {
-        const p = (t - 0.38) / 0.62;
-        const ex = W * 0.25 + p * (W * 0.48);
-        const ey = H * 0.64 + Math.abs(Math.sin(p * 14)) * 4;
-        // Cute hunched elder with snowy white hair & wooden cane
-        ctx.save(); ctx.translate(ex, ey);
-        ctx.fillStyle = "#7c3aed"; ctx.fillRect(-16, -62, 34, 46);
-        ctx.fillStyle = "#ffd5b8"; ctx.beginPath(); ctx.arc(6, -78, 18, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#f8fafc"; ctx.beginPath(); ctx.arc(4, -84, 19, Math.PI, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#78350f"; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.moveTo(28, -42); ctx.lineTo(32, 16); ctx.stroke();
+        ctx.fillText("七十年後...", W / 2, H * 0.54);
         ctx.restore();
-        drawSpeech(ex, H * 0.28, "👴 MY BACK! ALMOST AT AGE 100!", "#fef3c7");
+        drawAnimeChrome(W, H, t, "STAGE 06 // GOLDEN YEARS", "最終話 · 老後", "「 Decades pass in the blink of an eye... 」", "#f59e0b");
+      } else {
+        const p = (t - 0.26) / 0.74;
+        drawAnimeShot("elder", W, H, { zoom0: 1.04, zoom1: 1.18, panY0: 10, panY1: -12 }, p);
+        drawSakugaParticles(W, H, "#f97316", "petal");
+        drawKatakanaSFX(W * 0.80, H * 0.30, "ゴゴゴ...", "#fbbf24", 0.9, 2);
+        drawImpactFlash(W, H, Math.max(0, 1 - p * 6));
+        drawAnimeChrome(W, H, t, "STAGE 06 // GOLDEN YEARS", "最終話 · 老後", "Elder: \"Heh... my back hurts, but one last sprint to Age 100!\"", "#f59e0b");
       }
-      drawTitleBanner(W, H, t, "STAGE 6 · FINAL STRETCH", "👴 AGE 80+ GOLDEN YEARS!", "#f59e0b");
       return;
     }
 
     if (activeKind === "rip") {
-      // SCENE 6 FINALE: Golden Heavenly Clouds -> R.I.P. 100 Tombstone + Angel Floating Up!
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, "#1d4ed8"); sky.addColorStop(0.55, "#93c5fd"); sky.addColorStop(1, "#fef9c3");
-      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-
-      // Fluffy clouds at bottom
-      ctx.fillStyle = "#ffffff";
-      [140, 290, 480, 660, 820].forEach((cx) => {
-        ctx.beginPath(); ctx.arc(cx, H * 0.78, 65, 0, Math.PI * 2); ctx.fill();
-      });
-
-      // Cute Marble Tombstone
-      const tx = W / 2, ty = H * 0.72;
-      ctx.fillStyle = "#e2e8f0";
-      ctx.beginPath();
-      ctx.arc(tx, ty - 68, 44, Math.PI, Math.PI * 2);
-      ctx.lineTo(tx + 44, ty); ctx.lineTo(tx - 44, ty); ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 4; ctx.stroke();
-      ctx.fillStyle = "#334155"; ctx.textAlign = "center";
-      ctx.font = "900 22px system-ui, sans-serif";
-      ctx.fillText("R.I.P.", tx, ty - 56);
-      ctx.font = "700 15px system-ui, sans-serif";
-      ctx.fillText("AGE 100", tx, ty - 32);
-
-      // Cute glowing little Angel rising smoothly up into heaven waving GG!
-      const ay = ty - 115 - t * 125;
-      ctx.save(); ctx.translate(tx, ay);
-      const wingFlap = Math.sin(elapsed * 16) * 12;
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.beginPath(); ctx.ellipse(-28, -4 + wingFlap * 0.3, 22, 10, -0.35, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(28, -4 + wingFlap * 0.3, 22, 10, 0.35, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#fef08a";
-      ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.ellipse(0, -28, 16, 5, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-      drawSpeech(tx + 125, Math.max(90, ay), "👼 GG! FULL LIFE!", "#fef08a");
-
-      drawTitleBanner(W, H, t, "THE END · FULL CIRCLE OF LIFE", "🪦 LIVED TO AGE 100 — PEACEFUL REST!", "#facc15");
+      drawAnimeShot("rip", W, H, { zoom0: 1.02, zoom1: 1.15, panY0: 18, panY1: -22 }, t);
+      drawSakugaParticles(W, H, "#fbcfe8", "petal");
+      drawImpactFlash(W, H, Math.max(0, 1 - t * 4.5));
+      drawAnimeChrome(W, H, t, "FINALE // AGE 100 COMPLETE", "完 · 人生終了", "「 A legendary 100-year run... Rest in Peace, Champion! 👼 」", "#facc15");
     }
   }
 
