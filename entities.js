@@ -112,6 +112,8 @@ class Swimmer {
     this.isBaby = false; // Transforms into a crawling baby upon reaching the Egg!
     this.inHospital = false; // Enters 3D Hospital Escape upon being born!
     this.onRoad = false; // Exits Hospital onto the 3D Highway Road Crossing!
+    this.deadTimer = 0; // Ragdoll wipeout timer after getting hit by a car/truck!
+    this.ragdollVy = 0;
     this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
     this.emoteText = "";
     this.emoteTimer = 0;
@@ -188,6 +190,29 @@ class Swimmer {
     }
     this.prevX = this.x;
     this.prevY = this.y;
+
+    // Hilarious ragdoll wipeout after getting hit by a Car or Semi-Truck -> respawns outside Hospital Door!
+    if (this.deadTimer > 0) {
+      this.deadTimer -= dt;
+      this.y = Math.min(H + 160, this.y + this.ragdollVy * dt);
+      this.ragdollVy *= Math.exp(-2.2 * dt);
+      this.spinAngle += 22 * dt;
+      if (this.deadTimer <= 0) {
+        this.deadTimer = 0;
+        this.x = track.exitX + 36;
+        this.y = H * 0.5;
+        this.prevX = this.x;
+        this.prevY = this.y;
+        this.vx = 0;
+        this.vy = 0;
+        this.stamina = 100;
+        this.stunTimer = 0;
+        this.spinTimer = 0;
+        this.spinAngle = 0;
+        if (this.isPlayer && events.onRoadRespawn) events.onRoadRespawn(this);
+      }
+      return;
+    }
 
     let ax = 0, ay = 0, wantBoost = false;
     if (this.isPlayer) {
@@ -750,17 +775,18 @@ class Swimmer {
                   events.callout(this.x, this.y - 24, "🧸 BLOCKED TRAFFIC!", "#38ef7d");
                 }
               } else {
-                // Knocked back safely behind the lane with a hilarious honk & spinout!
-                this.x = lane.x - lane.halfW - this.r - 16;
-                this.vx = -150;
-                this.vy = 190;
-                this.stunTimer = 0.85;
-                this.triggerSpinOut(1.15);
+                // INSTANT WIPEOUT! Ragdoll flight + respawn back outside the Hospital Exit Doors!
+                this.deadTimer = 1.15;
+                this.ragdollVy = Math.max(260, lane.speed * 1.4);
+                this.vx = 0;
+                this.vy = 0;
+                this.spinAngle = 0;
                 this.stats.bullied++;
                 if (this.isPlayer) {
                   BioAudio.honk();
-                  events.shake(12);
-                  events.callout(this.x, this.y - 26, v.kind === "truck" ? "🚛 HONK!! WATCH THE TRUCK!" : "🚗 BEEP BEEP! WATCH OUT!", "#facc15");
+                  BioAudio.rocketHit();
+                  events.shake(18);
+                  if (events.onRoadDeath) events.onRoadDeath(this, v.kind);
                 }
               }
               break;

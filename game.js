@@ -440,6 +440,22 @@
         shakeMag = Math.max(shakeMag, 7);
         showHospitalBanner("🚗 ESCAPED HOSPITAL! WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4800);
       }
+    },
+    onRoadDeath: (sw, kind) => {
+      if (sw.isPlayer) {
+        showHospitalBanner(
+          kind === "truck"
+            ? "💀 FLATTENED BY A SEMI-TRUCK! RESPAWNING AT HOSPITAL DOOR... 🏥"
+            : "💀 HIT BY A CAR! RESPAWNING AT HOSPITAL DOOR... 🏥",
+          1400
+        );
+      }
+    },
+    onRoadRespawn: (sw) => {
+      if (sw.isPlayer) {
+        BioAudio.squeak();
+        showHospitalBanner("🏥 RESPAWNED OUTSIDE HOSPITAL — CROSS THE HIGHWAY AGAIN! 🚗", 2800);
+      }
     }
   };
 

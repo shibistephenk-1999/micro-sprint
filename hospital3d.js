@@ -783,12 +783,22 @@ const Hospital3D = (() => {
       bm.root.visible = inHosp;
       if (!inHosp) continue;
 
-      bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
-      // Lean into steering & pinwheel spin when bonked!
-      if (s.spinTimer > 0) {
-        bm.bodyGrp.rotation.y = s.spinAngle;
+      if (s.deadTimer > 0) {
+        // Hilarious airborne ragdoll tumble when clipped by a car or semi-truck!
+        const frac = s.deadTimer / 1.15;
+        const arcY = Math.sin(frac * Math.PI) * 3.2;
+        bm.root.position.set(to3DX(s.y), arcY, to3DZ(s.x));
+        bm.bodyGrp.rotation.set(s.spinAngle * 0.75, s.spinAngle, s.spinAngle * 0.9);
       } else {
-        bm.bodyGrp.rotation.y = -Math.max(-0.55, Math.min(0.55, s.vy * 0.0022));
+        bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
+        bm.bodyGrp.rotation.x = 0;
+        bm.bodyGrp.rotation.z = 0;
+        // Lean into steering & pinwheel spin when bonked!
+        if (s.spinTimer > 0) {
+          bm.bodyGrp.rotation.y = s.spinAngle;
+        } else {
+          bm.bodyGrp.rotation.y = -Math.max(-0.55, Math.min(0.55, s.vy * 0.0022));
+        }
       }
       // Cute rapid baby crawl limb pumping!
       const crawl = Math.sin(elapsed * 16 + s.phase);
