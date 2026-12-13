@@ -258,9 +258,21 @@
           <p class="sub" id="end-stats"></p>
           <div class="leaderboard" id="end-leaderboard"></div>
           <div class="mode-row">
+            <button class="btn-accent hidden" id="btn-spectate" type="button">👁️ Spectate Racers</button>
             <button class="btn-primary" id="btn-again" type="button">Race Again</button>
             <button class="btn-secondary" id="btn-menu" type="button">Main Menu</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Floating Live Spectator HUD Bar -->
+      <div class="spectate-bar hidden" id="spectate-bar">
+        <span class="spec-badge">👁️ SPECTATING</span>
+        <span class="spec-name" id="spec-name">---</span>
+        <div class="spec-btns">
+          <button class="btn-sm" id="btn-spec-prev" type="button" title="Previous racer (← / A)">◀ Prev</button>
+          <button class="btn-sm" id="btn-spec-next" type="button" title="Next racer (→ / D)">Next ▶</button>
+          <button class="btn-sm spec-lb-btn" id="btn-spec-lb" type="button">🏆 Leaderboard</button>
         </div>
       </div>
     </main>

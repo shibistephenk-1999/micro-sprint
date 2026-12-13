@@ -81,6 +81,9 @@
     endTitle: document.getElementById("end-title"),
     endStats: document.getElementById("end-stats"),
     endBoard: document.getElementById("end-leaderboard"),
+    btnSpectate: document.getElementById("btn-spectate"),
+    specBar: document.getElementById("spectate-bar"),
+    specName: document.getElementById("spec-name"),
     mute: document.getElementById("btn-mute")
   };
 
@@ -132,6 +135,7 @@
   let pendingRoomFromUrl = new URLSearchParams(location.search).get("room");
   let serverResults = [];
   let allFinished = false;
+  let spectateTarget = null;
 
   function playerName() {
     return (ui.name.value || "Speedy").trim().slice(0, 16) || "Speedy";
@@ -234,6 +238,7 @@
     callouts = [];
     serverResults = [];
     allFinished = false;
+    spectateTarget = null;
     camX = 0;
     prevCamX = 0;
     physicsAccum = 0;
@@ -286,6 +291,8 @@
     ui.guide.classList.add("hidden");
     ui.lobby.classList.add("hidden");
     ui.end.classList.add("hidden");
+    ui.specBar.classList.add("hidden");
+    ui.btnSpectate.classList.add("hidden");
     ui.countdown.classList.remove("hidden", "final-3");
     ui.briefingCard.classList.remove("hidden");
     ui.bigCount.classList.add("hidden");
@@ -343,8 +350,55 @@
     });
   }
 
+  function getSpectatableRacers() {
+    // Prioritize still-racing human friends first, then unfinished AI racers
+    const activeHumans = swimmers.filter((s) => s.isRemote && !s.finished && !serverResults.some((r) => r.id === s.id && r.status === "finished"));
+    const activeAis = swimmers.filter((s) => !s.isPlayer && !s.isRemote && !s.finished);
+    return [...activeHumans, ...activeAis];
+  }
+
+  function refreshSpectateButton() {
+    const canSpec = getSpectatableRacers().length > 0 && !allFinished;
+    ui.btnSpectate.classList.toggle("hidden", !canSpec);
+  }
+
+  function updateSpectateHud() {
+    if (!spectateTarget) return;
+    ui.specName.textContent = spectateTarget.label;
+    ui.specName.style.color = safeColor(spectateTarget.color);
+  }
+
+  function enterSpectateMode() {
+    const pool = getSpectatableRacers();
+    if (!pool.length) return;
+    if (!spectateTarget || !pool.includes(spectateTarget)) spectateTarget = pool[0];
+    state = "spectating";
+    ui.end.classList.add("hidden");
+    ui.specBar.classList.remove("hidden");
+    updateSpectateHud();
+  }
+
+  function cycleSpectate(dir) {
+    const pool = getSpectatableRacers();
+    if (!pool.length) return;
+    const idx = pool.indexOf(spectateTarget);
+    spectateTarget = pool[(idx + dir + pool.length) % pool.length];
+    updateSpectateHud();
+  }
+
+  function exitSpectateToLeaderboard() {
+    state = "ended";
+    ui.specBar.classList.add("hidden");
+    if (isMultiplayer) {
+      updateMultiplayerEndHeader();
+      renderLeaderboard(serverResults);
+    }
+    refreshSpectateButton();
+    ui.end.classList.remove("hidden");
+  }
+
   function updateMultiplayerEndHeader() {
-    if (!isMultiplayer || state !== "ended") return;
+    if (!isMultiplayer || (state !== "ended" && state !== "spectating")) return;
     const myId = MicroNet.getId();
     const myRow = serverResults.find((r) => r.id === myId);
     const finCount = serverResults.filter((r) => r.status === "finished").length;
@@ -359,10 +413,12 @@
     ui.endStats.textContent = allFinished || finCount >= total
       ? `Final Leaderboard · Your Time: ${myTimeStr}`
       : `Your Time: ${myTimeStr} · Live Leaderboard (${finCount}/${total} finished — updating...)`;
+    refreshSpectateButton();
   }
 
   function finishLocalRace(winnerSwimmer) {
     state = "ended";
+    ui.specBar.classList.add("hidden");
     burst(track.egg.x, track.egg.y, "#ffd166", 55);
     BioAudio.win();
 
@@ -381,6 +437,7 @@
       }
       updateMultiplayerEndHeader();
       renderLeaderboard(serverResults);
+      refreshSpectateButton();
       ui.end.classList.remove("hidden");
       return;
     }
@@ -400,6 +457,7 @@
       : `${winnerSwimmer.label} Reached the Egg First!`;
     ui.endStats.textContent = `Finished ${ordinal(myRank)} of ${swimmers.length} · Time: ${elapsed.toFixed(2)}s`;
     renderLeaderboard(rows);
+    refreshSpectateButton();
     ui.end.classList.remove("hidden");
   }
 
@@ -438,7 +496,8 @@
       return;
     }
 
-    if (state !== "playing") return;
+    if (state !== "playing" && state !== "spectating" && state !== "ended") return;
+    const isPostFinish = state === "spectating" || state === "ended";
     elapsed += dt;
     if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
 
@@ -450,6 +509,7 @@
     let firstFinisher = null;
     let playerJustFinished = false;
     for (const s of swimmers) {
+      if (isPostFinish && (s.isPlayer || s.finished)) continue;
       const inp = s.isPlayer ? getPlayerInput() : null;
       if (s.isPlayer && inp.boost && s.stamina > 12 && boostSoundCooldown <= 0) {
         BioAudio.boost();
@@ -484,14 +544,29 @@
       }
     }
 
-    // Send 20Hz compact state packet to global server
-    if (isMultiplayer && player) {
+    // Send 20Hz compact state packet to global server while still racing
+    if (state === "playing" && isMultiplayer && player) {
       MicroNet.sendState(dt, player);
     }
 
-    // Smooth, rock-steady camera locked to player (no jerky velocity lookAhead oscillation!)
+    // Smooth camera: follow local player while racing, or follow spectated friend after finishing!
     prevCamX = camX;
-    const desiredCam = Math.max(0, Math.min(Math.max(0, track.length - W + 220), player.x - W * 0.28));
+    let focusSwimmer = player;
+    if (state === "spectating") {
+      const pool = getSpectatableRacers();
+      if (!pool.length) {
+        exitSpectateToLeaderboard();
+      } else {
+        if (!spectateTarget || !pool.includes(spectateTarget)) {
+          spectateTarget = pool[0];
+          updateSpectateHud();
+        }
+        focusSwimmer = spectateTarget;
+      }
+    }
+    const desiredCam = focusSwimmer
+      ? Math.max(0, Math.min(Math.max(0, track.length - W + 220), focusSwimmer.x - W * 0.28))
+      : camX;
     camX += (desiredCam - camX) * (1 - Math.exp(-14 * dt));
 
     // Update Homing Rockets (curves smoothly toward locked nearest rival!)
@@ -597,10 +672,12 @@
     }
 
     // In multiplayer: NEVER interrupt unfinished players — only show leaderboard once YOU hit the Egg!
-    if (isMultiplayer) {
-      if (playerJustFinished) finishLocalRace(player);
-    } else if (firstFinisher) {
-      finishLocalRace(firstFinisher);
+    if (state === "playing") {
+      if (isMultiplayer) {
+        if (playerJustFinished) finishLocalRace(player);
+      } else if (firstFinisher) {
+        finishLocalRace(firstFinisher);
+      }
     }
   }
 
@@ -840,7 +917,7 @@
       update(FIXED_DT);
       physicsAccum -= FIXED_DT;
     }
-    const alpha = state === "playing" ? physicsAccum / FIXED_DT : 1;
+    const alpha = (state === "playing" || state === "spectating") ? physicsAccum / FIXED_DT : 1;
 
     draw(alpha);
 
@@ -979,7 +1056,7 @@
   });
 
   MicroNet.on("rocket", (msg) => {
-    if (state !== "playing") return;
+    if (state !== "playing" && state !== "spectating" && state !== "ended") return;
     const fakeShooter = { id: msg.ownerId, x: msg.x, y: msg.y, isPlayer: false };
     spawnRocket(fakeShooter, msg.targetId, true);
     BioAudio.rocketLaunch();
@@ -987,10 +1064,22 @@
 
   MicroNet.on("fin", ({ results }) => {
     serverResults = results || [];
-    // Only display / update the leaderboard if THIS player has already reached the Egg!
+    // Mark finished remote swimmers so spectator camera auto-switches to still-racing friends
+    for (const r of serverResults) {
+      if (r.status === "finished" && remoteMap[r.id]) {
+        remoteMap[r.id].finished = true;
+      }
+    }
     if (state === "ended") {
       updateMultiplayerEndHeader();
       renderLeaderboard(serverResults);
+    } else if (state === "spectating") {
+      updateMultiplayerEndHeader();
+      const pool = getSpectatableRacers();
+      if (spectateTarget && !pool.includes(spectateTarget) && pool.length) {
+        spectateTarget = pool[0];
+        updateSpectateHud();
+      }
     }
   });
 
@@ -1000,6 +1089,11 @@
     if (state === "ended") {
       updateMultiplayerEndHeader();
       renderLeaderboard(serverResults);
+    } else if (state === "spectating") {
+      // Brief pause to watch the last friend cross the Egg, then show final podium!
+      setTimeout(() => {
+        if (state === "spectating") exitSpectateToLeaderboard();
+      }, 900);
     }
   });
 
@@ -1023,6 +1117,10 @@
     keys.add(e.code);
     if ((e.code === "KeyR" || e.code === "Space") && !e.repeat) {
       tryFireRocket();
+    }
+    if (state === "spectating" && !e.repeat) {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") cycleSpectate(-1);
+      if (e.code === "ArrowRight" || e.code === "KeyD") cycleSpectate(1);
     }
     if (e.code === "KeyM") {
       BioAudio.muted = !BioAudio.muted;
@@ -1102,7 +1200,13 @@
     }
   };
 
+  ui.btnSpectate.onclick = enterSpectateMode;
+  document.getElementById("btn-spec-prev").onclick = () => cycleSpectate(-1);
+  document.getElementById("btn-spec-next").onclick = () => cycleSpectate(1);
+  document.getElementById("btn-spec-lb").onclick = exitSpectateToLeaderboard;
+
   document.getElementById("btn-again").onclick = () => {
+    ui.specBar.classList.add("hidden");
     if (!isMultiplayer) {
       startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
     } else if (currentRoom && currentRoom.hostId === MicroNet.getId()) {
@@ -1115,6 +1219,7 @@
   document.getElementById("btn-menu").onclick = () => {
     if (isMultiplayer) MicroNet.send({ t: "leave" });
     state = "menu";
+    ui.specBar.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.lobby.classList.add("hidden");
     ui.start.classList.remove("hidden");
