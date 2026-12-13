@@ -281,6 +281,46 @@ const BioTextures = (() => {
     return c;
   }
 
+  function buildRingSprite() {
+    const W = 56, H = 84, cx = W / 2, cy = H / 2;
+    const [c, ctx] = makeCanvas(W, H);
+    // Pre-baked soft cyan glow (replaces expensive per-frame shadowBlur!)
+    const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, 38);
+    g.addColorStop(0, "rgba(94, 242, 255, 0.36)");
+    g.addColorStop(0.65, "rgba(94, 242, 255, 0.12)");
+    g.addColorStop(1, "rgba(94, 242, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 24, 38, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#5ef2ff";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 11, 26, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(220, 253, 255, 0.92)";
+    ctx.font = "bold 16px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("»", cx, cy);
+    return c;
+  }
+
+  function buildSwimmerGlow(rgbaInner) {
+    const S = 56, cx = S / 2, cy = S / 2;
+    const [c, ctx] = makeCanvas(S, S);
+    const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, 26);
+    g.addColorStop(0, rgbaInner);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+    ctx.fill();
+    return c;
+  }
+
   function init() {
     if (cache.ready) return cache;
     cache.fluid = buildFluidPattern();
@@ -292,6 +332,9 @@ const BioTextures = (() => {
     cache.atp = buildPowerupSprite("atp");
     cache.shield = buildPowerupSprite("shield");
     cache.turbo = buildPowerupSprite("turbo");
+    cache.ring = buildRingSprite();
+    cache.glowCyan = buildSwimmerGlow("rgba(94, 242, 255, 0.42)");
+    cache.glowTurbo = buildSwimmerGlow("rgba(255, 79, 216, 0.58)");
     cache.ready = true;
     return cache;
   }

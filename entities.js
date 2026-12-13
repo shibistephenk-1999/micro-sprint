@@ -74,6 +74,7 @@ class Swimmer {
     this.finished = false;
     this.finishTime = 0;
     this.trail = [];
+    this._labelW = Math.max(28, this.label.length * 7 + 12);
 
     // Smooth remote networking interpolation state
     this.netTarget = { x, y, vx: 180, vy: 0, ts: performance.now() };
@@ -208,11 +209,14 @@ class Swimmer {
       (this.slowed ? 0.52 : 1);
 
     const targetVx =
-      (this.isPlayer ? this.baseSpeed * (0.74 + Math.max(-0.32, ax) * 0.42) : this.baseSpeed) * mult + currentPushX;
-    const targetVy = ay * (this.isPlayer ? 285 : 220) * (this.slowed ? 0.62 : 1);
+      (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.44) : this.baseSpeed) * mult + currentPushX;
+    const targetVy = ay * (this.isPlayer ? 330 : 225) * (this.slowed ? 0.65 : 1);
 
-    this.vx += (targetVx - this.vx) * Math.min(1, 6.8 * dt);
-    this.vy += (targetVy - this.vy) * Math.min(1, 8.0 * dt);
+    // Ultra-responsive player steering (snappy 60/120Hz feel, zero sluggish drift)
+    const accelX = this.isPlayer ? 17.5 : 7.0;
+    const accelY = this.isPlayer ? 20.0 : 8.2;
+    this.vx += (targetVx - this.vx) * Math.min(1, accelX * dt);
+    this.vy += (targetVy - this.vy) * Math.min(1, accelY * dt);
 
     // Slipstream Boost Rings
     for (const ring of track.rings) {
@@ -302,65 +306,69 @@ class Swimmer {
     this._recordTrail();
   }
 
-  draw(ctx, camX) {
+  draw(ctx, camX, viewW, tex) {
     const sx = this.x - camX;
-    if (sx < -80 || sx > 1060) return;
+    if (sx < -80 || sx > viewW + 80) return;
     const angle = Math.atan2(this.vy, Math.max(45, this.vx));
     const isHuman = this.isPlayer || this.isRemote;
     const highEnergy = this.boosting || this.boostTimer > 0 || this.turboTimer > 0;
 
     // Motion wake ribbon when boosting / turbo / drafting
     if ((highEnergy || this.drafting) && this.trail.length > 2) {
-      ctx.save();
       ctx.beginPath();
       for (let i = 0; i < this.trail.length; i++) {
         const pt = this.trail[i];
         if (i === 0) ctx.moveTo(pt.x - camX, pt.y);
         else ctx.lineTo(pt.x - camX, pt.y);
       }
-      ctx.strokeStyle = this.turboTimer > 0 ? "rgba(255,79,216,0.45)" : "rgba(94,242,255,0.32)";
-      ctx.lineWidth = highEnergy ? 6 : 3;
+      ctx.strokeStyle = this.turboTimer > 0 ? "rgba(255,79,216,0.42)" : "rgba(94,242,255,0.28)";
+      ctx.lineWidth = highEnergy ? 5.5 : 2.8;
       ctx.lineCap = "round";
       ctx.stroke();
-      ctx.restore();
     }
 
     ctx.save();
     ctx.translate(sx, this.y);
     ctx.rotate(angle);
 
-    // Tapered 12-segment bioluminescent flagellum tail
-    const segs = 12, len = isHuman ? 38 : 28;
-    for (let i = 1; i <= segs; i++) {
-      const t0 = (i - 1) / segs, t1 = i / segs;
-      const x0 = -this.r * 0.85 - t0 * len;
-      const y0 = i === 1 ? 0 : Math.sin(this.phase - (i - 1) * 0.65) * (2.5 + t0 * 7.5);
-      const x1 = -this.r * 0.85 - t1 * len;
-      const y1 = Math.sin(this.phase - i * 0.65) * (2.5 + t1 * 7.5);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.strokeStyle = this.turboTimer > 0 ? "#ff85eb" : this.color;
-      ctx.globalAlpha = (isHuman ? 0.92 : 0.6) * (1 - t1 * 0.68);
-      ctx.lineWidth = Math.max(0.8, (isHuman ? 3.4 : 2.1) * (1 - t1 * 0.72));
-      ctx.lineCap = "round";
-      ctx.stroke();
+    // Fast 2-pass tapered flagellum tail (6x faster than 12 individual stroke calls!)
+    const len = isHuman ? 38 : 28;
+    const tailCol = this.turboTimer > 0 ? "#ff85eb" : this.color;
+    ctx.strokeStyle = tailCol;
+    ctx.lineCap = "round";
+
+    // Inner thicker tail half
+    ctx.beginPath();
+    ctx.moveTo(-this.r * 0.85, 0);
+    for (let i = 1; i <= 5; i++) {
+      const t = i / 10;
+      ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
     }
+    ctx.globalAlpha = isHuman ? 0.92 : 0.62;
+    ctx.lineWidth = isHuman ? 3.0 : 2.0;
+    ctx.stroke();
+
+    // Outer tapered tail tip
+    ctx.beginPath();
+    const midY = Math.sin(this.phase - 5 * 0.72) * (2.2 + 0.5 * 7.2);
+    ctx.moveTo(-this.r * 0.85 - 0.5 * len, midY);
+    for (let i = 6; i <= 10; i++) {
+      const t = i / 10;
+      ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
+    }
+    ctx.globalAlpha = isHuman ? 0.55 : 0.35;
+    ctx.lineWidth = isHuman ? 1.5 : 1.1;
+    ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // Outer translucent membrane glow for humans
-    if (isHuman) {
-      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, this.r * 2.5);
-      glow.addColorStop(0, this.turboTimer > 0 ? "rgba(255,79,216,0.55)" : "rgba(94,242,255,0.38)");
-      glow.addColorStop(1, "rgba(94,242,255,0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, this.r * 2.5, 0, Math.PI * 2);
-      ctx.fill();
+    // Pre-baked glowing aura sprite for humans (zero per-frame gradient allocations!)
+    if (isHuman && tex) {
+      const gSpr = this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan;
+      ctx.drawImage(gSpr, -24, -24, 48, 48);
     }
 
     // Midpiece glowing energy collar
-    ctx.fillStyle = highEnergy ? "#ffd166" : "rgba(255,255,255,0.65)";
+    ctx.fillStyle = highEnergy ? "#ffd166" : "rgba(255,255,255,0.68)";
     ctx.beginPath();
     ctx.ellipse(-this.r * 0.85, 0, this.r * 0.45, this.r * 0.38, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -372,7 +380,7 @@ class Swimmer {
     ctx.fill();
 
     // Bright internal nucleus + glossy specular highlight
-    ctx.fillStyle = "rgba(255,255,255,0.82)";
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.beginPath();
     ctx.ellipse(this.r * 0.25, -this.r * 0.2, this.r * 0.46, this.r * 0.22, -0.2, 0, Math.PI * 2);
     ctx.fill();
@@ -388,16 +396,14 @@ class Swimmer {
       ctx.stroke();
     }
 
-    // Nameplate for human players & remote friends
+    // Cached-width nameplate (zero per-frame measureText!)
     if (isHuman) {
       ctx.rotate(-angle);
+      const tw = this._labelW;
+      ctx.fillStyle = "rgba(4, 18, 28, 0.72)";
+      ctx.fillRect(-tw / 2, -26, tw, 15);
       ctx.font = "bold 11px system-ui";
       ctx.textAlign = "center";
-      const tw = ctx.measureText(this.label).width + 10;
-      ctx.fillStyle = "rgba(4, 18, 28, 0.72)";
-      ctx.beginPath();
-      ctx.roundRect(-tw / 2, -26, tw, 15, 5);
-      ctx.fill();
       ctx.fillStyle = this.isPlayer ? "#ffffff" : this.color;
       ctx.fillText(this.label, 0, -15);
     }
