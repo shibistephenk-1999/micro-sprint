@@ -188,8 +188,72 @@ const BioAudio = {
   },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
+  },
+  _lastQuipAt: 0,
+  // Funny authentic Shonen Anime Japanese spoken & subtitle reactions on hazard/car hits!
+  animeHitQuip(kind = "bonk") {
+    const bank = {
+      truck: [
+        ["うわあああ！トラックくんだー！異世界転生はやめてー！", "💥 「トラックくんだー！」 — TRUCK-KUN!! NO ISEKAI!!"],
+        ["ぎゃあああ！またトラックかよ！", "💥 「またトラックかよ！」 — TRUCK-KUN AGAIN?!"],
+        ["ぶっとばされたー！やられたー！", "💥 「やられたー！」 — BLASTED AWAY!!"]
+      ],
+      car: [
+        ["なんでやねん！前を見て運転しろー！", "💥 「なんでやねん！」 — WATCH THE ROAD!!"],
+        ["うわあああ！ひかれたー！", "💥 「うわあああ！ひかれたー！」 — UWAAAH!! RAN OVER!!"],
+        ["ちょっと待って！ブレーキ踏んでよー！", "💥 「ブレーキ踏んでよー！」 — HIT THE BRAKES!!"]
+      ],
+      doctor: [
+        ["やめてー！病院に帰りたくないー！", "💥 「やめてー！」 — NO!! NOT BACK TO THE CRIB!!"],
+        ["ばかな！お医者さんが速すぎる！", "💥 「ばかな！速すぎる！」 — IMPOSSIBLE!! TOO FAST!!"],
+        ["捕まるー！逃げろー！", "💥 「捕まるー！逃げろー！」 — CAUGHT!! RUN AWAY!!"]
+      ],
+      bonk: [
+        ["いててて！何するんだよー！", "💥 「いててて！」 — ITETETE!! OUCH!!"],
+        ["ぐわあああ！ふっ飛ばされた！", "💥 「ぐわあああ！」 — GUWAAAH!! SENT FLYING!!"],
+        ["ちくしょう！邪魔するなー！", "💥 「ちくしょう！」 — DARN IT!! OUTTA MY WAY!!"]
+      ],
+      slip: [
+        ["うわっ！ヌルヌルして滑るー！", "💥 「ヌルヌルだー！」 — EW!! SO SLIPPERY!!"],
+        ["きゃああ！すべったー！", "💥 「すべったー！」 — WHOA!! SLIPPED!!"],
+        ["くそっ！ねばねばだー！", "💥 「くそっ！ねばねば！」 — KUSO!! STICKY SLIME!!"]
+      ],
+      bench: [
+        ["いててて！わしの腰がー！", "💥 「わしの腰がー！」 — OW!! MY OLD BACK!!"],
+        ["もう歳じゃ…ベンチにぶつかったぞい！", "💥 「もう歳じゃ…」 — TOO OLD FOR THIS BENCH!!"]
+      ],
+      rocket: [
+        ["なっ…なにぃ！？ロケットだと！？", "💥 「なっ…なにぃ！？」 — N-NANI?! A ROCKET?!"],
+        ["卑怯だぞー！誰だ撃ったのは！", "💥 「卑怯だぞー！」 — SO UNFAIR!! WHO SHOT ME?!"],
+        ["うそだろ！？目が回るー！", "💥 「うそだろ！？」 — NO WAY!! SO DIZZY!!"]
+      ]
+    };
+    const pool = bank[kind] || bank.bonk;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const now = performance.now();
+    const cutsceneOn = typeof BioCutscenes !== "undefined" && BioCutscenes.isPlaying && BioCutscenes.isPlaying();
+    if (!this.muted && !cutsceneOn && now - this._lastQuipAt > 1350 && typeof window !== "undefined" && "speechSynthesis" in window) {
+      this._lastQuipAt = now;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(pick[0]);
+        u.lang = "ja-JP";
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const jaVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("ja"));
+        if (jaVoice) u.voice = jaVoice;
+        u.rate = kind === "bench" ? 0.96 : 1.2;
+        u.pitch = kind === "bench" ? 0.8 : (kind === "doctor" || kind === "truck" ? 1.32 : 1.18);
+        u.volume = 0.95;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+    return pick[1];
   }
 };
+
+// Preload studio-grade transparent Shonen Anime Baby sprite for 2D Phase 2 gameplay
+const animeBabySprite = new Image();
+animeBabySprite.src = "assets/sprites/char_baby.png";
 
 class Swimmer {
   constructor(id, x, y, opts = {}) {
@@ -571,6 +635,10 @@ class Swimmer {
         const dx = this.x - m.x, dy = this.y - m.y;
         if (dx * dx + dy * dy < (m.r + this.r) * (m.r + this.r)) {
           this.slowed = true;
+          if (!this._inMucus && this.isPlayer) {
+            const q = BioAudio.animeHitQuip("slip");
+            events.callout(this.x, this.y - 22, q, "#b7f554");
+          }
           break;
         }
       }
@@ -582,7 +650,9 @@ class Swimmer {
             if (!this._inMucus && this.isPlayer) {
               this.triggerSpinOut(0.65);
               BioAudio.squeak();
-              events.callout(this.x, this.y - 22, "💦 SLIPPERY FLOOR!", "#38bdf8");
+              const q = BioAudio.animeHitQuip("slip");
+              events.callout(this.x, this.y - 22, q, "#38bdf8");
+              if (events.banner) events.banner(q, 2100);
             }
             break;
           }
@@ -728,8 +798,9 @@ class Swimmer {
           this.stats.bullied++;
           if (this.isPlayer) {
             BioAudio.boing();
+            const q = BioAudio.animeHitQuip("bonk");
             events.shake(9);
-            events.callout(this.x, this.y - 22, "BONK!", "#ff6b81");
+            events.callout(this.x, this.y - 22, q, "#ff6b81");
             events.burst(this.x, this.y, "#ff6b81", 12);
           }
         }
@@ -763,8 +834,9 @@ class Swimmer {
           if (this.isPlayer) {
             BioAudio.boing();
             BioAudio.whistle();
+            const q = BioAudio.animeHitQuip("bonk");
             events.shake(14);
-            events.callout(this.x, this.y - 26, "MEGA BONK!! 💀", "#ff4d7d");
+            events.callout(this.x, this.y - 26, q, "#ff4d7d");
             events.burst(this.x, this.y, "#ff4d7d", 18);
           }
         }
@@ -791,8 +863,9 @@ class Swimmer {
             this.triggerSpinOut(0.95);
             if (this.isPlayer) {
               BioAudio.squeak();
+              const q = BioAudio.animeHitQuip("bonk");
               events.shake(6);
-              events.callout(this.x, this.y - 22, "SQUEAK! 👶", "#f48fb1");
+              events.callout(this.x, this.y - 22, q, "#f48fb1");
               events.burst(this.x, this.y, "#f48fb1", 10);
             }
           }
@@ -824,8 +897,10 @@ class Swimmer {
               if (this.isPlayer) {
                 BioAudio.boing();
                 BioAudio.babyCry(true);
+                const q = BioAudio.animeHitQuip("doctor");
                 events.shake(9);
-                events.callout(this.x, this.y - 24, "👨‍⚕️ BACK TO YOUR CRIB!", "#ef4444");
+                events.callout(this.x, this.y - 24, q, "#ef4444");
+                if (events.banner) events.banner(q, 2200);
               }
             }
           }
@@ -850,8 +925,10 @@ class Swimmer {
               this.triggerSpinOut(0.95);
               if (this.isPlayer) {
                 BioAudio.boing();
+                const q = BioAudio.animeHitQuip("bonk");
                 events.shake(7);
-                events.callout(this.x, this.y - 24, "🛒 STRETCHER BONK!", "#f59e0b");
+                events.callout(this.x, this.y - 24, q, "#f59e0b");
+                if (events.banner) events.banner(q, 2100);
               }
             }
           }
@@ -879,8 +956,10 @@ class Swimmer {
             if (this.isPlayer) {
               BioAudio.boing();
               BioAudio.babyCry(true);
+              const q = BioAudio.animeHitQuip("doctor");
               events.shake(13);
-              events.callout(this.x, this.y - 26, "🚨 HEAD NURSE CAUGHT YOU!", "#ff4d7d");
+              events.callout(this.x, this.y - 26, q, "#ff4d7d");
+              if (events.banner) events.banner(q, 2400);
             }
           }
         }
@@ -981,8 +1060,10 @@ class Swimmer {
             if (this.isPlayer) {
               BioAudio.honk();
               BioAudio.hit();
+              const q = BioAudio.animeHitQuip(tv.kind === "truck" ? "truck" : "car");
               events.shake(12);
-              events.callout(this.x, this.y - 26, tv.kind === "truck" ? "🚛 WATCH THE TRUCK!" : "🚗 BIKE CRASH!", "#facc15");
+              events.callout(this.x, this.y - 26, q, "#facc15");
+              if (events.banner) events.banner(q, 2300);
             }
           }
           break;
@@ -1018,8 +1099,10 @@ class Swimmer {
             this.triggerSpinOut(0.75);
             if (this.isPlayer) {
               BioAudio.boing();
+              const q = BioAudio.animeHitQuip("bench");
               events.shake(6);
-              events.callout(this.x, this.y - 24, "👴 MY BACK!!", "#fbbf24");
+              events.callout(this.x, this.y - 24, q, "#fbbf24");
+              if (events.banner) events.banner(q, 2200);
             }
           }
         }
@@ -1090,120 +1173,64 @@ class Swimmer {
     ctx.rotate(drawAngle);
 
     if (this.isBaby) {
-      // ---- PHASE 2: REAL ANIMATED CRAWLING CARTOON BABY ----
-      const crawl = Math.sin(this.phase * 0.85);
-      const scale = isHuman ? 1.05 : 0.88;
+      // ---- PHASE 2: STUDIO-GRADE SHONEN ANIME CRAWLING BABY SPRITE ----
+      const crawl = Math.sin(this.phase * 0.95);
+      const scale = isHuman ? 1.08 : 0.92;
       ctx.scale(scale, scale);
 
-      // Soft warm glow behind human babies
+      // Soft glowing player-color aura ring beneath the anime baby
       if (isHuman && tex) {
-        ctx.drawImage(this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan, -28, -28, 56, 56);
+        ctx.drawImage(this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan, -32, -32, 64, 64);
       }
 
-      // Back crawling arm & kicking leg
-      ctx.strokeStyle = "#f2be9b";
-      ctx.lineWidth = 4.2;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-10, 5); ctx.lineTo(-15 - crawl * 6, 12); // back leg
-      ctx.moveTo(5, 4); ctx.lineTo(9 - crawl * 5, 12);     // back arm
-      ctx.stroke();
+      if (animeBabySprite.complete && animeBabySprite.naturalWidth > 0) {
+        const sxSquash = 1 + crawl * 0.06;
+        const sySquash = 1 - crawl * 0.06;
+        const hopY = -Math.abs(crawl) * 3.5;
+        ctx.save();
+        ctx.translate(0, hopY);
+        ctx.scale(sxSquash, sySquash);
+        ctx.drawImage(animeBabySprite, -27, -27, 54, 54);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#ffe0c8";
+        ctx.strokeStyle = "#0b0f19";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      }
 
-      // Cute white diaper + chubby torso with crisp anime black ink outline!
-      ctx.fillStyle = "#ffe0c8";
-      ctx.strokeStyle = "#0b0f19";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.ellipse(-2, 2, 12, 8.5, 0, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.ellipse(-8, 2, 7.5, 8.2, 0, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
-      // Colored diaper belt matching player's chosen color
-      ctx.strokeStyle = this.color;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-4, -5); ctx.lineTo(-4, 9);
-      ctx.stroke();
-
-      // Front crawling arm & leg (opposite phase so it really crawls!)
-      ctx.strokeStyle = "#ffd7ba";
-      ctx.lineWidth = 4.6;
-      ctx.beginPath();
-      ctx.moveTo(-9, 6); ctx.lineTo(-14 + crawl * 7, 13);
-      ctx.moveTo(6, 5); ctx.lineTo(11 + crawl * 6, 13);
-      ctx.stroke();
-
-      // Shonen Anime Baby Head (spiky hair tuft + bold ink outline + gleaming cyan anime eye!)
-      ctx.fillStyle = "#ffe0c8";
-      ctx.strokeStyle = "#0b0f19";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(11, -3, 11, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
-
-      // Spiky dark anime hair tuft matching cutscene!
-      ctx.fillStyle = "#2b1810";
-      ctx.beginPath();
-      ctx.moveTo(6, -13); ctx.lineTo(10, -21); ctx.lineTo(13, -14); ctx.lineTo(17, -19); ctx.lineTo(18, -11);
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-
-      // Rosy anime cheek + fierce gleaming cyan anime eye + determined brow!
-      ctx.fillStyle = "rgba(255, 105, 145, 0.55)";
-      ctx.beginPath();
-      ctx.arc(15, 1, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath(); ctx.ellipse(15.5, -4, 3.2, 3.8, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#0ea5e9";
-      ctx.beginPath(); ctx.arc(16.2, -4, 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath(); ctx.arc(15.5, -5.2, 1.0, 0, Math.PI * 2); ctx.fill();
-      // Determined anime eyebrow
-      ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.moveTo(12.5, -9.2); ctx.lineTo(18.5, -7.2); ctx.stroke();
-      // Invisible anchor for existing eye arc below
-      ctx.fillStyle = "#082f49";
-      ctx.beginPath();
-      ctx.arc(15.5, -5, 2.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(16.2, -5.6, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Draw chosen Hat right on the baby's head!
+      // Draw chosen Hat right on the anime baby's head!
       if (this.hat && this.hat !== "none") {
         ctx.save();
-        ctx.translate(10, -4);
+        ctx.translate(6, -15);
         if (this.hat === "shades") {
           ctx.fillStyle = "#111827";
-          ctx.fillRect(2, -4, 7, 4.5);
+          ctx.fillRect(0, 4, 10, 4.5);
           ctx.fillStyle = "#5ef2ff";
-          ctx.fillRect(3, -3, 4, 2);
+          ctx.fillRect(1, 5, 4, 2);
         } else if (this.hat === "crown") {
           ctx.fillStyle = "#ffd166";
           ctx.beginPath();
-          ctx.moveTo(-5, -8); ctx.lineTo(-4, -16); ctx.lineTo(0, -11); ctx.lineTo(3, -17); ctx.lineTo(6, -11); ctx.lineTo(8, -15); ctx.lineTo(7, -8);
+          ctx.moveTo(-6, -2); ctx.lineTo(-5, -11); ctx.lineTo(0, -6); ctx.lineTo(3, -12); ctx.lineTo(6, -6); ctx.lineTo(9, -10); ctx.lineTo(8, -2);
           ctx.closePath(); ctx.fill();
         } else if (this.hat === "tophat") {
           ctx.fillStyle = "#1e293b";
-          ctx.fillRect(-6, -11, 14, 3);
-          ctx.fillRect(-4, -21, 10, 10);
+          ctx.fillRect(-7, -5, 15, 3);
+          ctx.fillRect(-5, -15, 11, 10);
           ctx.fillStyle = "#ff4d7d";
-          ctx.fillRect(-4, -13, 10, 2);
+          ctx.fillRect(-5, -7, 11, 2);
         } else if (this.hat === "cowboy") {
           ctx.fillStyle = "#b45309";
-          ctx.beginPath(); ctx.ellipse(1, -9, 12, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(1, -3, 13, 3.2, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = "#d97706";
-          ctx.fillRect(-5, -17, 12, 8);
+          ctx.fillRect(-5, -11, 12, 8);
         } else if (this.hat === "horns") {
           ctx.fillStyle = "#ef4444";
           ctx.beginPath();
-          ctx.moveTo(-2, -8); ctx.lineTo(-7, -17); ctx.lineTo(1, -10);
-          ctx.moveTo(4, -8); ctx.lineTo(10, -17); ctx.lineTo(1, -10);
+          ctx.moveTo(-3, -2); ctx.lineTo(-8, -12); ctx.lineTo(1, -4);
+          ctx.moveTo(4, -2); ctx.lineTo(10, -12); ctx.lineTo(1, -4);
           ctx.fill();
         }
         ctx.restore();

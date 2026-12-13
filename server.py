@@ -48,6 +48,11 @@ ALLOWED_FILES = {
     "/assets/cutscenes/scene_bike.jpg": "assets/cutscenes/scene_bike.jpg",
     "/assets/cutscenes/scene_elder.jpg": "assets/cutscenes/scene_elder.jpg",
     "/assets/cutscenes/scene_rip.jpg": "assets/cutscenes/scene_rip.jpg",
+    "/assets/sprites/char_baby.png": "assets/sprites/char_baby.png",
+    "/assets/sprites/char_kid_bike.png": "assets/sprites/char_kid_bike.png",
+    "/assets/sprites/char_elder.png": "assets/sprites/char_elder.png",
+    "/assets/sprites/char_doctor.png": "assets/sprites/char_doctor.png",
+    "/assets/sprites/char_rip.png": "assets/sprites/char_rip.png",
 }
 
 ROOMS = {}  # code -> Room

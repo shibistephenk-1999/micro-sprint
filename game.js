@@ -360,8 +360,10 @@
       if (shooter && shooter.stats) shooter.stats.hits++;
       if (target.isPlayer) {
         BioAudio.whistle();
+        const q = BioAudio.animeHitQuip("rocket");
         shakeMag = Math.max(shakeMag, 10);
-        addCallout(target.x, target.y - 24, "🧲 YOINKED BACK!!", "#60a5fa");
+        addCallout(target.x, target.y - 24, q, "#60a5fa");
+        showHospitalBanner(q, 2100);
       } else if (shooter && shooter.isPlayer) {
         BioAudio.yoink();
         addCallout(target.x, target.y - 24, `🧲 YOINKED ${target.label}!`, "#60a5fa");
@@ -394,8 +396,10 @@
       if (shooter && shooter.stats) shooter.stats.hits++;
       if (target.isPlayer) {
         BioAudio.dizzy();
+        const q = BioAudio.animeHitQuip("rocket");
         shakeMag = Math.max(shakeMag, 7);
-        addCallout(target.x, target.y - 24, "🌀 CONTROLS FLIPPED!!", "#c084fc");
+        addCallout(target.x, target.y - 24, q, "#c084fc");
+        showHospitalBanner(q, 2100);
       } else if (shooter && shooter.isPlayer) {
         BioAudio.dizzy();
         addCallout(target.x, target.y - 24, `🌀 DIZZIED ${target.label}!`, "#c084fc");
@@ -452,6 +456,7 @@
     get elapsed() { return elapsed; },
     burst,
     callout: addCallout,
+    banner: showHospitalBanner,
     spawnRocket,
     useGadget,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); },
@@ -483,11 +488,10 @@
     },
     onRoadDeath: (sw, kind) => {
       if (sw.isPlayer) {
+        const q = BioAudio.animeHitQuip(kind === "truck" ? "truck" : "car");
         showHospitalBanner(
-          kind === "truck"
-            ? "💀 FLATTENED BY A SEMI-TRUCK! RESPAWNING AT HOSPITAL DOOR... 🏥"
-            : "💀 HIT BY A CAR! RESPAWNING AT HOSPITAL DOOR... 🏥",
-          1400
+          `${q} · RESPAWNING AT HOSPITAL DOOR... 🏥`,
+          1850
         );
       }
     },
@@ -1151,13 +1155,13 @@
           if (hitSwimmer.isPlayer || rk.ownerId === player.id) {
             BioAudio.rocketHit();
             BioAudio.whistle();
-            if (hitSwimmer.isPlayer) shakeMag = Math.max(shakeMag, 12);
-            const quips = ["🚀 OOF! SPINOUT!", "🚀 BONKED!", "🚀 MY TAIL!!"];
-            addCallout(
-              hitSwimmer.x, hitSwimmer.y - 24,
-              hitSwimmer.isPlayer ? quips[Math.floor(Math.random() * quips.length)] : "💥 DIRECT HIT!",
-              "#ff5e3a"
-            );
+            let msg = "💥 DIRECT HIT!";
+            if (hitSwimmer.isPlayer) {
+              shakeMag = Math.max(shakeMag, 12);
+              msg = BioAudio.animeHitQuip("rocket");
+              showHospitalBanner(msg, 2200);
+            }
+            addCallout(hitSwimmer.x, hitSwimmer.y - 24, msg, "#ff5e3a");
           }
         }
       }
@@ -1190,8 +1194,10 @@
             if (ownerObj && ownerObj !== s) ownerObj.stats.hits++;
             if (s.isPlayer) {
               BioAudio.boing();
+              const q = BioAudio.animeHitQuip("slip");
               shakeMag = Math.max(shakeMag, 8);
-              addCallout(s.x, s.y - 22, "🟢 SLIMED!!", "#b7f554");
+              addCallout(s.x, s.y - 22, q, "#b7f554");
+              showHospitalBanner(q, 2100);
             }
           }
           break;
