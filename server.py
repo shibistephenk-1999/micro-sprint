@@ -121,7 +121,7 @@ class Room:
         self.host_id = host.id
         self.clients = {}  # cid -> Client
         self.phase = "lobby"  # lobby | countdown | racing | finished
-        self.ai_fill = True
+        self.ai_fill = public  # Private rooms are friends-only (no AI) by default!
         self.track_length = 9600
         self.seed = random.randint(1000, 9999999)
         self.start_ts = 0.0
@@ -342,7 +342,7 @@ async def handle_ws_message(client: Client, msg: dict):
         code = make_code()
         pwd = str(msg.get("password", "")).strip()[:24]
         room = Room(code, client, public=bool(msg.get("public", False)), password=pwd)
-        room.ai_fill = bool(msg.get("aiFill", True))
+        room.ai_fill = bool(msg.get("aiFill", room.public))
         room.track_length = max(6000, min(18000, int(msg.get("trackLength", 9600))))
         ROOMS[code] = room
         await room.add_client(client)
