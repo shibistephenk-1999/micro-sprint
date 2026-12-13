@@ -120,6 +120,7 @@
   let hudAccum = 0;
   let pendingRoomFromUrl = new URLSearchParams(location.search).get("room");
   let serverResults = [];
+  let allFinished = false;
 
   function playerName() {
     return (ui.name.value || "Speedy").trim().slice(0, 16) || "Speedy";
@@ -170,6 +171,7 @@
     particles = [];
     callouts = [];
     serverResults = [];
+    allFinished = false;
     camX = 0;
     prevCamX = 0;
     physicsAccum = 0;
@@ -235,21 +237,56 @@
     return /^#[0-9a-fA-F]{6}$/.test(c || "") ? c : "#eaf8ff";
   }
 
+  function ordinal(n) {
+    if (!n) return "—";
+    const s = ["th", "st", "nd", "rd"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+
   function renderLeaderboard(rows) {
     ui.endBoard.textContent = "";
     const myId = MicroNet.getId() || "local";
-    rows.slice(0, 6).forEach((r, i) => {
+    rows.forEach((r, i) => {
       const div = document.createElement("div");
-      div.className = "lb-row" + (r.id === myId ? " me" : "");
-      const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
-      const left = document.createElement("b");
-      left.style.color = safeColor(r.color);
-      left.textContent = `${medal} ${r.name}`;
+      div.className = "lb-row" + (r.id === myId ? " me" : "") + (r.status === "racing" ? " racing" : "");
+      const placeNum = r.status === "racing" ? null : (r.place || (i + 1));
+      const medal = placeNum === 1 ? "🥇 " : placeNum === 2 ? "🥈 " : placeNum === 3 ? "🥉 " : "";
+      const placeTxt = placeNum ? `${medal}${ordinal(placeNum)}` : "⏳";
+
+      const left = document.createElement("span");
+      left.className = "lb-left";
+      const posBadge = document.createElement("span");
+      posBadge.className = "lb-place";
+      posBadge.textContent = placeTxt;
+      const nameEl = document.createElement("b");
+      nameEl.style.color = safeColor(r.color);
+      nameEl.textContent = r.name;
+      left.append(posBadge, nameEl);
+
       const right = document.createElement("span");
-      right.textContent = r.time ? `${r.time.toFixed(2)}s` : "Racing...";
+      right.className = r.status === "racing" ? "lb-racing" : "lb-time";
+      right.textContent = r.status === "racing" || !r.time ? "Still racing..." : `${r.time.toFixed(2)}s`;
       div.append(left, right);
       ui.endBoard.appendChild(div);
     });
+  }
+
+  function updateMultiplayerEndHeader() {
+    if (!isMultiplayer || state !== "ended") return;
+    const myId = MicroNet.getId();
+    const myRow = serverResults.find((r) => r.id === myId);
+    const finCount = serverResults.filter((r) => r.status === "finished").length;
+    const total = serverResults.length || (currentRoom ? currentRoom.players.length : 1);
+    const myPlace = myRow && myRow.place ? ordinal(myRow.place) : null;
+
+    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — You Reached the Egg First!";
+    else if (myPlace) ui.endTitle.textContent = `Finished ${myPlace} Place!`;
+    else ui.endTitle.textContent = "You Reached the Egg!";
+
+    const myTimeStr = myRow && myRow.time ? `${myRow.time.toFixed(2)}s` : `${player.finishTime.toFixed(2)}s`;
+    ui.endStats.textContent = allFinished || finCount >= total
+      ? `Final Leaderboard · Your Time: ${myTimeStr}`
+      : `Your Time: ${myTimeStr} · Live Leaderboard (${finCount}/${total} finished — updating...)`;
   }
 
   function finishLocalRace(winnerSwimmer) {
@@ -257,19 +294,40 @@
     burst(track.egg.x, track.egg.y, "#ffd166", 55);
     BioAudio.win();
 
+    if (isMultiplayer) {
+      // Optimistic row until server broadcasts the authoritative 'fin' leaderboard
+      if (!serverResults.some((r) => r.id === MicroNet.getId() && r.status === "finished")) {
+        const myId = MicroNet.getId();
+        const existingFinished = serverResults.filter((r) => r.status === "finished");
+        const nextPlace = existingFinished.length + 1;
+        const optimistic = [
+          ...existingFinished,
+          { place: nextPlace, id: myId, name: playerName(), color: myColor, time: player.finishTime, status: "finished" },
+          ...serverResults.filter((r) => r.id !== myId && r.status === "racing")
+        ];
+        serverResults = optimistic;
+      }
+      updateMultiplayerEndHeader();
+      renderLeaderboard(serverResults);
+      ui.end.classList.remove("hidden");
+      return;
+    }
+
     const sorted = [...swimmers].sort((a, b) => b.x - a.x);
-    const rows = sorted.map((s) => ({
+    const rows = sorted.map((s, idx) => ({
+      place: idx + 1,
       id: s.id,
       name: s.label,
       color: s.color,
+      status: "finished",
       time: s.finished ? s.finishTime : elapsed + Math.max(0.05, (track.egg.x - s.x) / 260)
     }));
     const myRank = sorted.indexOf(player) + 1;
     ui.endTitle.textContent = winnerSwimmer.isPlayer
-      ? "You Reached the Egg First!"
+      ? "1st Place — You Reached the Egg First!"
       : `${winnerSwimmer.label} Reached the Egg First!`;
-    ui.endStats.textContent = `Finished #${myRank} of ${swimmers.length} · Time: ${elapsed.toFixed(2)}s`;
-    renderLeaderboard(serverResults.length ? serverResults : rows);
+    ui.endStats.textContent = `Finished ${ordinal(myRank)} of ${swimmers.length} · Time: ${elapsed.toFixed(2)}s`;
+    renderLeaderboard(rows);
     ui.end.classList.remove("hidden");
   }
 
@@ -304,6 +362,7 @@
     }
 
     let firstFinisher = null;
+    let playerJustFinished = false;
     for (const s of swimmers) {
       const inp = s.isPlayer ? getPlayerInput() : null;
       if (s.isPlayer && inp.boost && s.stamina > 12 && boostSoundCooldown <= 0) {
@@ -330,8 +389,11 @@
         s.finished = true;
         s.finishTime = elapsed;
         if (!firstFinisher) firstFinisher = s;
-        if (s.isPlayer && isMultiplayer) {
-          MicroNet.send({ t: "done", time: elapsed });
+        if (s.isPlayer) {
+          playerJustFinished = true;
+          if (isMultiplayer) {
+            MicroNet.send({ t: "done", time: elapsed });
+          }
         }
       }
     }
@@ -370,7 +432,10 @@
       drawRadar();
     }
 
-    if (firstFinisher && (!isMultiplayer || firstFinisher.isPlayer)) {
+    // In multiplayer: NEVER interrupt unfinished players — only show leaderboard once YOU hit the Egg!
+    if (isMultiplayer) {
+      if (playerJustFinished) finishLocalRace(player);
+    } else if (firstFinisher) {
       finishLocalRace(firstFinisher);
     }
   }
@@ -701,12 +766,20 @@
 
   MicroNet.on("fin", ({ results }) => {
     serverResults = results || [];
-    if (state === "ended") renderLeaderboard(serverResults);
+    // Only display / update the leaderboard if THIS player has already reached the Egg!
+    if (state === "ended") {
+      updateMultiplayerEndHeader();
+      renderLeaderboard(serverResults);
+    }
   });
 
   MicroNet.on("over", ({ results }) => {
     serverResults = results || [];
-    if (state === "ended") renderLeaderboard(serverResults);
+    allFinished = true;
+    if (state === "ended") {
+      updateMultiplayerEndHeader();
+      renderLeaderboard(serverResults);
+    }
   });
 
   // ---- UI & Keyboard Bindings ----

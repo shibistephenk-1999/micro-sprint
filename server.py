@@ -196,7 +196,39 @@ class Room:
             return
         if self.host_id == cid:
             self.host_id = next(iter(self.clients.keys()))
-        await self.broadcast_lobby()
+        if self.phase == "racing" and all(c.finished for c in self.clients.values()):
+            self.phase = "finished"
+            if self.broadcast_task:
+                self.broadcast_task.cancel()
+            await self.broadcast({"t": "over", "results": self.build_leaderboard()})
+        else:
+            await self.broadcast_lobby()
+
+    def build_leaderboard(self):
+        ordered = sorted(self.results, key=lambda r: r["time"])
+        board = []
+        finished_ids = set()
+        for idx, r in enumerate(ordered, start=1):
+            finished_ids.add(r["id"])
+            board.append({
+                "place": idx,
+                "id": r["id"],
+                "name": r["name"],
+                "color": r["color"],
+                "time": r["time"],
+                "status": "finished",
+            })
+        for c in self.clients.values():
+            if c.id not in finished_ids:
+                board.append({
+                    "place": None,
+                    "id": c.id,
+                    "name": c.name,
+                    "color": c.color,
+                    "time": None,
+                    "status": "racing",
+                })
+        return board
 
     async def start_race(self):
         if self.phase == "racing":
@@ -247,14 +279,25 @@ class Room:
             "time": client.finish_time,
         })
         self.results.sort(key=lambda r: r["time"])
-        await self.broadcast({"t": "fin", "results": self.results})
+        board = self.build_leaderboard()
+        await self.broadcast({
+            "t": "fin",
+            "results": board,
+            "finishedCount": len(self.results),
+            "totalPlayers": len(self.clients),
+        })
 
-        # If all human players finished (or first finished + 10s grace), end race
+        # Mark race complete once every human player in the room has reached the Egg
         if all(c.finished for c in self.clients.values()):
             self.phase = "finished"
             if self.broadcast_task:
                 self.broadcast_task.cancel()
-            await self.broadcast({"t": "over", "results": self.results})
+            await self.broadcast({
+                "t": "over",
+                "results": board,
+                "finishedCount": len(self.results),
+                "totalPlayers": len(self.clients),
+            })
 
     async def return_to_lobby(self):
         self.phase = "lobby"
