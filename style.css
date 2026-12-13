@@ -108,6 +108,18 @@ html, body {
   background: #04101c;
   touch-action: none;
 }
+.hospital-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  touch-action: none;
+}
+.hospital-3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 
 .countdown {
   position: absolute;
@@ -269,6 +281,30 @@ html, body {
 .c-rocket { color: #ff7b54; }
 kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b0603; border-bottom-color: #b83316; }
 
+.solo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (max-width: 560px) { .solo-row { grid-template-columns: 1fr; } }
+.btn-hosp-solo {
+  width: 100%;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 11px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(34, 197, 94, 0.22));
+  color: #e0f7ff;
+  font-weight: 800;
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.btn-hosp-solo:hover { filter: brightness(1.12); }
+.btn-hosp-solo small { font-size: 0.72rem; font-weight: 500; opacity: 0.9; }
 .chaos-banner {
   position: absolute;
   top: 14px;
@@ -443,7 +479,31 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
   .radar-wrap { max-width: 140px; min-width: 78px; }
   .pill, .btn-sm { padding: 2px 6px; font-size: 0.7rem; white-space: nowrap; }
   .emote-bar { display: none !important; }
-  .chaos-banner { top: 8px; font-size: 0.72rem; padding: 4px 10px; max-width: 58vw; }
+  .solo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (max-width: 560px) { .solo-row { grid-template-columns: 1fr; } }
+.btn-hosp-solo {
+  width: 100%;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 11px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(34, 197, 94, 0.22));
+  color: #e0f7ff;
+  font-weight: 800;
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.btn-hosp-solo:hover { filter: brightness(1.12); }
+.btn-hosp-solo small { font-size: 0.72rem; font-weight: 500; opacity: 0.9; }
+.chaos-banner { top: 8px; font-size: 0.72rem; padding: 4px 10px; max-width: 58vw; }
   .boost-hud { bottom: auto; top: 6px; right: 8px; width: 122px; padding: 4px 7px; }
   .boost-hud-top { font-size: 0.68rem; margin-bottom: 3px; }
   .boost-hud-track { height: 7px; }

@@ -80,7 +80,7 @@
         <div class="briefing-card" id="briefing-card">
           <div class="briefing-top">
             <div class="briefing-title">
-              <span class="briefing-eyebrow">PHASE 1: REACH THE EGG 🥚 → PHASE 2: CRAWL OUT AS A BABY 👶☀️</span>
+              <span class="briefing-eyebrow">STAGE 1: BIO SPRINT 🥚 → STAGE 2: BIRTH 👶 → STAGE 3: 3D HOSPITAL ESCAPE 🏥🚪</span>
               <h2>Pre-Race Briefing</h2>
             </div>
             <div class="countdown-ring">
@@ -140,7 +140,7 @@
                 <div class="item-row"><span class="ico ico-warn">✸</span><div><b>WBCs &amp; Mega-Boss Gatekeeper</b><small>Giant boss guards the Egg — juke or rocket it!</small></div></div>
               </div>
               <div class="pro-tip">
-                👶 <b>2-Phase Race:</b> Reach the Egg to <b>morph into a crawling baby</b>, then dodge cushions &amp; grab 🍼 Milk to emerge into the sunny Outside World ☀️!
+                🏥 <b>NEW 3D Hospital Escape:</b> Reach the Egg → get born into <b>St. Sprint Hospital in 3D</b> → dodge Doctors, Nurses &amp; Stretchers → burst through the glass EXIT doors!
               </div>
             </div>
           </div>
@@ -198,10 +198,16 @@
               <div class="error-msg hidden" id="menu-error"></div>
             </div>
 
-            <button class="btn-solo" id="btn-solo" type="button">
-              Single Player vs 5 AI
-              <small>Practice solo anytime · WASD / Arrow Keys · Space or Shift to Boost</small>
-            </button>
+            <div class="solo-row">
+              <button class="btn-solo" id="btn-solo" type="button">
+                🧬→🏥 Full Journey (Solo vs 5 AI)
+                <small>2D Bio Sprint → Baby → 3D Hospital Escape!</small>
+              </button>
+              <button class="btn-hosp-solo" id="btn-solo-hospital" type="button">
+                🏥 3D Hospital Escape Only
+                <small>Jump straight into the 3D Hospital Ward!</small>
+              </button>
+            </div>
             <button class="btn-guide-open" id="btn-menu-guide" type="button">
               📖 How to Play — Controls, Power-Ups &amp; Hazards
             </button>
@@ -283,12 +289,16 @@
           <div class="host-controls" id="host-controls">
             <label class="toggle-lbl">
               <input type="checkbox" id="chk-aifill" />
-              Optional: Add AI rivals (off for Friends-Only)
+              Add AI rivals (off for Friends-Only)
+            </label>
+            <label class="toggle-lbl">
+              <input type="checkbox" id="chk-hospital-only" />
+              🏥 3D Hospital Escape Only
             </label>
             <select id="sel-length" aria-label="Track length">
-              <option value="7200">Short Track (~25s)</option>
-              <option value="9600" selected>Standard Track (~35s)</option>
-              <option value="13600">Marathon Track (~50s)</option>
+              <option value="8600">Short (~30s)</option>
+              <option value="11200" selected>Standard (~40s)</option>
+              <option value="14800">Marathon (~55s)</option>
             </select>
           </div>
 
@@ -328,8 +338,10 @@
     </main>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="textures.js"></script>
   <script src="entities.js"></script>
+  <script src="hospital3d.js"></script>
   <script src="net.js"></script>
   <script src="game.js"></script>
 </body>

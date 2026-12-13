@@ -18,11 +18,15 @@
     const cssW = Math.max(320, rect.width || window.innerWidth);
     const cssH = Math.max(240, rect.height || (window.innerHeight - 54));
     const aspect = cssW / cssH;
+    // On narrow portrait phones, widen logical view W so swimmer & upcoming hazards stay clearly visible!
+    const minLogicalW = 540;
     const renderH = Math.min(640, Math.round(cssH));
     const renderW = Math.round(renderH * aspect);
     canvas.width = renderW;
     canvas.height = renderH;
-    const scale = renderH / H;
+    const baseScale = renderH / H;
+    const rawW = renderW / baseScale;
+    const scale = rawW < minLogicalW ? (renderW / minLogicalW) : baseScale;
     W = renderW / scale;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
@@ -43,6 +47,7 @@
   }
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
+  if (typeof Hospital3D !== "undefined") Hospital3D.init(stage);
 
   const tex = BioTextures.init();
 
@@ -120,6 +125,7 @@
     lobbyRoster: document.getElementById("lobby-roster"),
     hostControls: document.getElementById("host-controls"),
     chkAiFill: document.getElementById("chk-aifill"),
+    chkHospitalOnly: document.getElementById("chk-hospital-only"),
     selLength: document.getElementById("sel-length"),
     btnLobbyStart: document.getElementById("btn-lobby-start"),
     waitHost: document.getElementById("wait-host-msg"),
@@ -170,6 +176,8 @@
   let isTouchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0) || window.matchMedia("(pointer: coarse)").matches;
   if (ui.btnTouchToggle) ui.btnTouchToggle.textContent = isTouchDevice ? "📱 Pad: ON" : "📱 Pad: OFF";
   let isMultiplayer = false;
+  let lastSoloHospitalOnly = false;
+  let hospBannerTimer = null;
   let currentRoom = null;
   let state = "menu"; // menu | lobby | countdown | playing | ended | spectating
   let track = generateTrack(4242, 9600, H);
@@ -400,6 +408,15 @@
     else if (kind === "dizzy") triggerDizzyCloud(shooter, null, false);
   }
 
+  function showHospitalBanner(text, dur = 3600) {
+    ui.chaosBanner.textContent = text;
+    ui.chaosBanner.classList.remove("hidden");
+    clearTimeout(hospBannerTimer);
+    hospBannerTimer = setTimeout(() => {
+      if (!activeChaosEvent) ui.chaosBanner.classList.add("hidden");
+    }, dur);
+  }
+
   const eventsApi = {
     get isMultiplayer() { return isMultiplayer; },
     get chaosEvent() { return activeChaosEvent; },
@@ -407,12 +424,21 @@
     callout: addCallout,
     spawnRocket,
     useGadget,
-    shake: (mag) => { shakeMag = Math.max(shakeMag, mag); }
+    shake: (mag) => { shakeMag = Math.max(shakeMag, mag); },
+    onEnterHospital: (sw) => {
+      if (sw.isPlayer) {
+        if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
+        BioAudio.babyMorph();
+        shakeMag = Math.max(shakeMag, 9);
+        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE IN 3D! 🚨", 4000);
+      }
+    }
   };
 
-  function startMatch({ multiplayer, seed, trackLength, aiFill, roster }) {
+  function startMatch({ multiplayer, seed, trackLength, aiFill, roster, hospitalOnly = false }) {
     isMultiplayer = multiplayer;
-    track = generateTrack(seed, trackLength, H);
+    if (!multiplayer) lastSoloHospitalOnly = Boolean(hospitalOnly);
+    track = generateTrack(seed, trackLength || 11200, H);
     swimmers = [];
     remoteMap = {};
     rockets = [];
@@ -430,8 +456,8 @@
     serverResults = [];
     allFinished = false;
     spectateTarget = null;
-    camX = 0;
-    prevCamX = 0;
+    camX = hospitalOnly ? track.hospitalX : 0;
+    prevCamX = camX;
     physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
@@ -449,12 +475,13 @@
     const totalRacers = humanList.length + aiNeeded;
     const rand = mulberry32(seed + 77);
     const aiHats = ["none", "shades", "horns", "cowboy", "tophat", "crown"];
+    const startX = hospitalOnly ? track.hospitalX + 45 : 120;
 
     // Spawn humans evenly across lanes
     humanList.forEach((h, i) => {
       const y = totalRacers > 1 ? 76 + (i * (H - 152)) / (totalRacers - 1) : H * 0.5;
       const isMe = h.id === myId;
-      const sw = new Swimmer(h.id, 120, y, {
+      const sw = new Swimmer(h.id, startX, y, {
         isPlayer: isMe,
         isRemote: !isMe,
         label: isMe ? `${h.name} (YOU)` : h.name,
@@ -462,6 +489,11 @@
         hat: h.hat || "none",
         phase: rand()
       });
+      if (hospitalOnly) {
+        sw.isBaby = true;
+        sw.inHospital = true;
+        sw.r = 13;
+      }
       swimmers.push(sw);
       if (isMe) player = sw;
       else remoteMap[h.id] = sw;
@@ -471,12 +503,23 @@
     for (let i = 0; i < aiNeeded; i++) {
       const slot = humanList.length + i;
       const y = totalRacers > 1 ? 76 + (slot * (H - 152)) / (totalRacers - 1) : H * 0.5;
-      swimmers.push(new Swimmer("ai-" + i, 96 + rand() * 34, y, {
+      const aiSw = new Swimmer("ai-" + i, startX - 24 + rand() * 34, y, {
         label: "A" + (i + 1),
         hat: aiHats[Math.floor(rand() * aiHats.length)],
         aiVariance: rand(),
         phase: rand()
-      }));
+      });
+      if (hospitalOnly) {
+        aiSw.isBaby = true;
+        aiSw.inHospital = true;
+        aiSw.r = 11;
+      }
+      swimmers.push(aiSw);
+    }
+
+    if (typeof Hospital3D !== "undefined") {
+      Hospital3D.buildTrackScene(track, swimmers, H);
+      Hospital3D.setActive(Boolean(hospitalOnly));
     }
 
     clearTimeout(goHideTimer);
@@ -501,12 +544,29 @@
   function getPlayerInput() {
     const moveRight = keys.has("KeyD") || keys.has("ArrowRight");
     const moveLeft = keys.has("KeyA") || keys.has("ArrowLeft");
+    const moveUp = keys.has("KeyW") || keys.has("ArrowUp");
+    const moveDown = keys.has("KeyS") || keys.has("ArrowDown");
+    const wantBoost = keys.has("ShiftLeft") || keys.has("ShiftRight") || touchInput.boost;
+
+    // In 3D Hospital Chase Cam: A/D or Stick Left/Right steers across hallway, W/S or Stick Up/Down accelerates/brakes!
+    if (typeof Hospital3D !== "undefined" && Hospital3D.isActive()) {
+      const kbSteer = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+      const kbFwd = (moveUp ? 1 : 0) - (moveDown ? 1 : 0);
+      const joyFwd = -touchInput.y;
+      const fwd = kbFwd !== 0 ? kbFwd : (Math.abs(joyFwd) > 0.12 ? joyFwd : 0.65);
+      return {
+        x: fwd,
+        y: kbSteer !== 0 ? kbSteer : touchInput.x,
+        boost: wantBoost
+      };
+    }
+
     const kbX = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
-    const kbY = (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
+    const kbY = (moveDown ? 1 : 0) - (moveUp ? 1 : 0);
     return {
       x: kbX !== 0 ? kbX : touchInput.x,
       y: kbY !== 0 ? kbY : touchInput.y,
-      boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || touchInput.boost
+      boost: wantBoost
     };
   }
 
@@ -626,9 +686,9 @@
     const total = serverResults.length || (currentRoom ? currentRoom.players.length : 1);
     const myPlace = myRow && myRow.place ? ordinal(myRow.place) : null;
 
-    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Born Into the World! 👶☀️";
-    else if (myPlace) ui.endTitle.textContent = `Born in ${myPlace} Place! 👶☀️`;
-    else ui.endTitle.textContent = "Welcome to the Outside World! 👶☀️";
+    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Escaped the Hospital! 🏥👶☀️";
+    else if (myPlace) ui.endTitle.textContent = `Escaped in ${myPlace} Place! 🏥👶☀️`;
+    else ui.endTitle.textContent = "Escaped St. Sprint Hospital! 🏥👶☀️";
 
     const myTimeStr = myRow && myRow.time ? `${myRow.time.toFixed(2)}s` : `${player.finishTime.toFixed(2)}s`;
     ui.endStats.textContent = allFinished || finCount >= total
@@ -771,6 +831,26 @@
       }
     }
 
+    // Phase 3 (3D Hospital): Patrolling Doctors, Rolling Stretchers & Head Nurse Ratchet!
+    if (track.doctors) {
+      for (const doc of track.doctors) {
+        if (doc.stunTimer > 0) doc.stunTimer = Math.max(0, doc.stunTimer - dt);
+        else doc.y = doc.baseY + Math.sin(elapsed * doc.spd + doc.ph) * doc.amp;
+      }
+    }
+    if (track.stretchers) {
+      for (const st of track.stretchers) {
+        st.y = st.baseY + Math.sin(elapsed * st.spd + st.ph) * st.amp;
+      }
+    }
+    if (track.hospitalBoss) {
+      if (track.hospitalBoss.stunTimer > 0) {
+        track.hospitalBoss.stunTimer = Math.max(0, track.hospitalBoss.stunTimer - dt);
+      } else {
+        track.hospitalBoss.y = track.hospitalBoss.baseY + Math.sin(elapsed * track.hospitalBoss.spd + track.hospitalBoss.ph) * track.hospitalBoss.amp;
+      }
+    }
+
     let firstFinisher = null;
     let playerJustFinished = false;
     for (const s of swimmers) {
@@ -833,9 +913,15 @@
       }
     }
     const desiredCam = focusSwimmer
-      ? Math.max(0, Math.min(Math.max(0, track.length - W + 220), focusSwimmer.x - W * 0.28))
+      ? Math.max(0, Math.min(Math.max(0, track.length - W + 220), focusSwimmer.x - W * 0.24))
       : camX;
     camX += (desiredCam - camX) * (1 - Math.exp(-14 * dt));
+
+    // Keep 3D Hospital view synced with whichever racer the camera is watching (Player or Spectated friend!)
+    if (typeof Hospital3D !== "undefined" && focusSwimmer) {
+      const should3D = focusSwimmer.x >= track.hospitalX;
+      if (Hospital3D.isActive() !== should3D) Hospital3D.setActive(should3D);
+    }
 
     // Update Homing Rockets (curves smoothly toward locked nearest rival!)
     for (let i = rockets.length - 1; i >= 0; i--) {
@@ -877,7 +963,7 @@
         });
       }
 
-      // Check if rocket blasts the Mega-Macrophage Boss (stuns it for 4s!)
+      // Check if rocket blasts the Mega-Macrophage Boss OR Hospital Head Nurse / Doctors!
       if (track.boss && track.boss.stunTimer <= 0) {
         const bdx = track.boss.x - rk.x, bdy = track.boss.y - rk.y;
         if (bdx * bdx + bdy * bdy < (track.boss.r + 14) * (track.boss.r + 14)) {
@@ -888,6 +974,32 @@
           addCallout(track.boss.x, track.boss.y - 54, "💫 BOSS BONKED! GO GO GO!", "#ffd166");
           continue;
         }
+      }
+      if (track.hospitalBoss && track.hospitalBoss.stunTimer <= 0) {
+        const hdx = track.hospitalBoss.x - rk.x, hdy = track.hospitalBoss.y - rk.y;
+        if (hdx * hdx + hdy * hdy < (track.hospitalBoss.r + 16) * (track.hospitalBoss.r + 16)) {
+          rockets.splice(i, 1);
+          track.hospitalBoss.stunTimer = 4.5;
+          BioAudio.boing();
+          showHospitalBanner("💥 HEAD NURSE BONKED! RUN FOR THE EXIT! 🚪", 2600);
+          continue;
+        }
+      }
+      if (track.doctors) {
+        let hitDoc = false;
+        for (const doc of track.doctors) {
+          if (doc.stunTimer > 0) continue;
+          const ddx = doc.x - rk.x, ddy = doc.y - rk.y;
+          if (ddx * ddx + ddy * ddy < (doc.r + 14) * (doc.r + 14)) {
+            rockets.splice(i, 1);
+            doc.stunTimer = 3.8;
+            BioAudio.boing();
+            showHospitalBanner("💥 DOCTOR BONKED! KEEP CRAWLING! 👶", 1800);
+            hitDoc = true;
+            break;
+          }
+        }
+        if (hitDoc) continue;
       }
 
       // Check impact against target (or any rival in path)
@@ -1037,8 +1149,15 @@
     const eggMarkerX = 6 + (track.eggX / track.finishX) * (radar.width - 14);
     rctx.fillStyle = "#ffd166";
     rctx.beginPath();
-    rctx.arc(eggMarkerX, 11, 3.5, 0, Math.PI * 2);
+    rctx.arc(eggMarkerX, 11, 3.2, 0, Math.PI * 2);
     rctx.fill();
+
+    const hospMarkerX = 6 + (track.hospitalX / track.finishX) * (radar.width - 14);
+    rctx.fillStyle = "#ffffff";
+    rctx.fillRect(hospMarkerX - 4, 7, 8, 8);
+    rctx.fillStyle = "#ef4444";
+    rctx.fillRect(hospMarkerX - 1, 8, 2, 6);
+    rctx.fillRect(hospMarkerX - 3, 10, 6, 2);
 
     for (const s of swimmers) {
       const pct = Math.max(0, Math.min(1, s.x / track.length));
@@ -1052,6 +1171,13 @@
   }
 
   function draw(alpha = 1) {
+    // When in 3D Hospital Escape phase, render Three.js 3D world cleanly at 60/120 FPS!
+    if (typeof Hospital3D !== "undefined" && Hospital3D.isActive()) {
+      const focus = state === "spectating" && spectateTarget ? spectateTarget : player;
+      Hospital3D.render(elapsed, focus, swimmers, rockets, mines, shakeMag);
+      return;
+    }
+
     const rCamX = prevCamX + (camX - prevCamX) * alpha;
     ctx.save();
     if (shakeMag > 0.2) {
@@ -1205,14 +1331,14 @@
       ctx.fillText("🥚 BABY TRANSFORM CHECKPOINT", ex, 58);
     }
 
-    // FINAL FINISH LINE: Sunlit Outside World Portal!
-    const fx = track.finishX - rCamX;
-    if (fx > -240 && fx < W + 260) {
-      ctx.drawImage(tex.portal, fx - 88, 0, 220, H);
+    // 3D HOSPITAL DELIVERY PORTAL (crossing this swoops seamlessly into 3D Hospital Escape!)
+    const hx = track.hospitalX - rCamX;
+    if (hx > -240 && hx < W + 260) {
+      ctx.drawImage(tex.portal, hx - 88, 0, 220, H);
       ctx.font = "bold 15px system-ui";
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffffff";
-      ctx.fillText("☀️ OUTSIDE WORLD FINISH ☀️", fx + 20, 62);
+      ctx.fillText("🏥 ENTER 3D HOSPITAL ESCAPE 🚪", hx + 20, 62);
     }
 
     // Sculpted Cellular Tissue Walls (Top & Bottom, seamless repeating cached strips)
@@ -1443,6 +1569,7 @@
     currentRoom = room;
     if (room.phase === "lobby") {
       state = "lobby";
+      if (typeof Hospital3D !== "undefined") Hospital3D.setActive(false);
       ui.start.classList.add("hidden");
       ui.end.classList.add("hidden");
       ui.specBar.classList.add("hidden");
@@ -1454,12 +1581,14 @@
     ui.lobbyCode.textContent = room.code;
     ui.lobbyCount.textContent = `Players in Room (${room.players.length} / 12)`;
     ui.chkAiFill.checked = room.aiFill;
+    if (ui.chkHospitalOnly) ui.chkHospitalOnly.checked = Boolean(room.hospitalOnly);
     ui.selLength.value = String(room.trackLength);
 
     const myId = MicroNet.getId();
     const isHost = room.hostId === myId;
     ui.hostControls.style.opacity = isHost ? "1" : "0.6";
     ui.chkAiFill.disabled = !isHost;
+    if (ui.chkHospitalOnly) ui.chkHospitalOnly.disabled = !isHost;
     ui.selLength.disabled = !isHost;
     ui.btnLobbyStart.classList.toggle("hidden", !isHost);
     ui.waitHost.classList.toggle("hidden", isHost);
@@ -1487,6 +1616,7 @@
   MicroNet.on("left", () => {
     currentRoom = null;
     state = "menu";
+    if (typeof Hospital3D !== "undefined") Hospital3D.setActive(false);
     ui.lobby.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.start.classList.remove("hidden");
@@ -1498,6 +1628,7 @@
       seed: msg.seed,
       trackLength: msg.trackLength,
       aiFill: msg.aiFill,
+      hospitalOnly: Boolean(msg.hospitalOnly),
       roster: msg.players
     });
   });
@@ -1599,7 +1730,10 @@
     const vh = Math.floor(window.visualViewport ? window.visualViewport.height : window.innerHeight);
     if (vh > 100) {
       document.documentElement.style.setProperty("--app-h", `${vh}px`);
-      requestAnimationFrame(resizeCanvas);
+      requestAnimationFrame(() => {
+        resizeCanvas();
+        if (typeof Hospital3D !== "undefined") Hospital3D.resize();
+      });
     }
   }
   syncViewportHeight();
@@ -1819,8 +1953,14 @@
   }
 
   document.getElementById("btn-solo").onclick = () => {
-    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: false, roster: [] });
   };
+  const btnSoloHosp = document.getElementById("btn-solo-hospital");
+  if (btnSoloHosp) {
+    btnSoloHosp.onclick = () => {
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: true, roster: [] });
+    };
+  }
   ui.btnSkipCd.onclick = () => {
     ui.btnSkipCd.blur();
     if (!isMultiplayer && state === "countdown") {
@@ -1856,6 +1996,9 @@
   document.getElementById("btn-connect-srv").onclick = () => MicroNet.connect(ui.inputSrv.value);
 
   ui.chkAiFill.onchange = () => MicroNet.send({ t: "config", aiFill: ui.chkAiFill.checked });
+  if (ui.chkHospitalOnly) {
+    ui.chkHospitalOnly.onchange = () => MicroNet.send({ t: "config", hospitalOnly: ui.chkHospitalOnly.checked });
+  }
   ui.selLength.onchange = () => MicroNet.send({ t: "config", trackLength: Number(ui.selLength.value) });
   ui.btnLobbyStart.onclick = () => MicroNet.send({ t: "start" });
   document.getElementById("btn-lobby-leave").onclick = () => MicroNet.send({ t: "leave" });
@@ -1879,7 +2022,7 @@
   document.getElementById("btn-again").onclick = () => {
     ui.specBar.classList.add("hidden");
     if (!isMultiplayer) {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
     } else if (currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     } else {
@@ -1890,6 +2033,7 @@
   document.getElementById("btn-menu").onclick = () => {
     if (isMultiplayer) MicroNet.send({ t: "leave" });
     state = "menu";
+    if (typeof Hospital3D !== "undefined") Hospital3D.setActive(false);
     ui.specBar.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.lobby.classList.add("hidden");
@@ -1900,7 +2044,7 @@
   };
   document.getElementById("btn-restart").onclick = () => {
     if (!isMultiplayer && state !== "menu") {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
     } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     }

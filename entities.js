@@ -106,6 +106,7 @@ class Swimmer {
     this.spinAngle = 0;
     this.dizzyTimer = 0; // Flips Up/Down steering for 3s!
     this.isBaby = false; // Transforms into a crawling baby upon reaching the Egg!
+    this.inHospital = false; // Enters 3D Hospital Escape upon being born!
     this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
     this.emoteText = "";
     this.emoteTimer = 0;
@@ -278,6 +279,42 @@ class Swimmer {
         }
       }
 
+      // 5d. Phase 3 (3D Hospital): Dodge Doctors, Stretchers, Puddles & Head Nurse Boss!
+      if (this.inHospital && this.turboTimer <= 0) {
+        if (track.doctors) {
+          for (const doc of track.doctors) {
+            if (doc.stunTimer > 0) continue;
+            const dx = doc.x - this.x, dy = doc.y - this.y;
+            if (dx > -25 && dx < 240 && Math.abs(dy) < doc.r + 56) {
+              steerY += (dy >= 0 ? -1 : 1) * 4.5;
+            }
+          }
+        }
+        if (track.stretchers) {
+          for (const st of track.stretchers) {
+            const dx = st.x - this.x, dy = st.y - this.y;
+            if (dx > -25 && dx < 230 && Math.abs(dy) < st.r + 54) {
+              steerY += (dy >= 0 ? -1 : 1) * 4.2;
+            }
+          }
+        }
+        if (track.puddles && this.shieldTimer <= 0) {
+          for (const pd of track.puddles) {
+            const dx = pd.x - this.x, dy = pd.y - this.y;
+            if (dx > -18 && dx < 185 && Math.abs(dy) < pd.r + 36) {
+              steerY += (dy >= 0 ? -1 : 1) * 2.5;
+            }
+          }
+        }
+        if (track.hospitalBoss && track.hospitalBoss.stunTimer <= 0) {
+          const hb = track.hospitalBoss;
+          const dx = hb.x - this.x, dy = hb.y - this.y;
+          if (dx > -40 && dx < 270 && Math.abs(dy) < hb.r + 60) {
+            steerY += (dy >= 0 ? -1 : 1) * 5.2;
+          }
+        }
+      }
+
       // 6. Aim for Egg checkpoint in Phase 1, or Outside World portal in Phase 2!
       if (!this.isBaby && track.egg.x - this.x < 340 && track.egg.x - this.x > -40) {
         steerY += (track.egg.y - this.y) * 0.032;
@@ -339,7 +376,7 @@ class Swimmer {
       }
     }
 
-    // Mucus check (shielded or turbo racers ignore slow!)
+    // Mucus & Hospital Wet-Floor Puddle check (shielded or turbo racers ignore slow!)
     this.slowed = false;
     if (this.shieldTimer <= 0 && this.turboTimer <= 0) {
       for (const m of track.mucus) {
@@ -347,6 +384,20 @@ class Swimmer {
         if (dx * dx + dy * dy < (m.r + this.r) * (m.r + this.r)) {
           this.slowed = true;
           break;
+        }
+      }
+      if (!this.slowed && track.puddles) {
+        for (const pd of track.puddles) {
+          const dx = this.x - pd.x, dy = this.y - pd.y;
+          if (dx * dx + dy * dy < (pd.r + this.r) * (pd.r + this.r)) {
+            this.slowed = true;
+            if (!this._inMucus && this.isPlayer) {
+              this.triggerSpinOut(0.65);
+              BioAudio.squeak();
+              events.callout(this.x, this.y - 22, "💦 SLIPPERY FLOOR!", "#38bdf8");
+            }
+            break;
+          }
         }
       }
     }
@@ -553,6 +604,92 @@ class Swimmer {
       }
     }
 
+    // Phase 3 (3D Hospital): Patrolling Doctors, Nurses, Stretchers & Head Nurse Boss!
+    if (this.inHospital && this.turboTimer <= 0) {
+      if (track.doctors) {
+        for (const doc of track.doctors) {
+          if (doc.stunTimer > 0) continue;
+          const dx = this.x - doc.x, dy = this.y - doc.y;
+          const distSq = dx * dx + dy * dy;
+          const minD = this.r + doc.r;
+          if (distSq < minD * minD && distSq > 0.01) {
+            const d = Math.sqrt(distSq);
+            const nx = dx / d, ny = dy / d;
+            this.x = doc.x + nx * (minD + 4);
+            this.y = doc.y + ny * (minD + 4);
+            if (this.shieldTimer > 0) {
+              this.shieldTimer = 0;
+              if (this.isPlayer) { BioAudio.shieldBreak(); events.callout(this.x, this.y - 22, "🛡️ DODGED DOCTOR!", "#38ef7d"); }
+            } else {
+              this.vx = nx * 210 - 105;
+              this.vy = ny * 280;
+              this.triggerSpinOut(1.1);
+              this.stats.bullied++;
+              if (this.isPlayer) {
+                BioAudio.boing();
+                events.shake(9);
+                events.callout(this.x, this.y - 24, "👨‍⚕️ BACK TO YOUR CRIB!", "#ef4444");
+              }
+            }
+          }
+        }
+      }
+      if (track.stretchers) {
+        for (const st of track.stretchers) {
+          const dx = this.x - st.x, dy = this.y - st.y;
+          const distSq = dx * dx + dy * dy;
+          const minD = this.r + st.r;
+          if (distSq < minD * minD && distSq > 0.01) {
+            const d = Math.sqrt(distSq);
+            const nx = dx / d, ny = dy / d;
+            this.x = st.x + nx * (minD + 4);
+            this.y = st.y + ny * (minD + 4);
+            if (this.shieldTimer > 0) {
+              this.shieldTimer = 0;
+              if (this.isPlayer) { BioAudio.shieldBreak(); events.callout(this.x, this.y - 22, "🛡️ BLOCKED CART!", "#38ef7d"); }
+            } else {
+              this.vx = nx * 190 - 80;
+              this.vy = ny * 260;
+              this.triggerSpinOut(0.95);
+              if (this.isPlayer) {
+                BioAudio.boing();
+                events.shake(7);
+                events.callout(this.x, this.y - 24, "🛒 STRETCHER BONK!", "#f59e0b");
+              }
+            }
+          }
+        }
+      }
+      if (track.hospitalBoss && track.hospitalBoss.stunTimer <= 0) {
+        const hb = track.hospitalBoss;
+        const dx = this.x - hb.x, dy = this.y - hb.y;
+        const distSq = dx * dx + dy * dy;
+        const minD = this.r + hb.r;
+        if (distSq < minD * minD && distSq > 0.01) {
+          const d = Math.sqrt(distSq);
+          const nx = dx / d, ny = dy / d;
+          this.x = hb.x + nx * (minD + 6);
+          this.y = hb.y + ny * (minD + 6);
+          if (this.shieldTimer > 0) {
+            this.shieldTimer = 0;
+            if (this.isPlayer) { BioAudio.shieldBreak(); events.callout(this.x, this.y - 24, "🛡️ PAST HEAD NURSE!", "#38ef7d"); }
+          } else {
+            this.vx = -210;
+            this.vy = ny * 320;
+            this.stunTimer = 1.25;
+            this.triggerSpinOut(1.5);
+            this.stats.bullied++;
+            if (this.isPlayer) {
+              BioAudio.boing();
+              BioAudio.whistle();
+              events.shake(13);
+              events.callout(this.x, this.y - 26, "🚨 HEAD NURSE CAUGHT YOU!", "#ff4d7d");
+            }
+          }
+        }
+      }
+    }
+
     // Egg Transformation Checkpoint: reaching the Egg converts the swimmer into a real CRAWLING BABY!
     if (!this.isBaby && this.x >= track.egg.x - 16) {
       this.isBaby = true;
@@ -564,18 +701,28 @@ class Swimmer {
         events.shake(8);
         events.burst(this.x, this.y, "#ffd166", 28);
         events.burst(this.x, this.y, "#ff99cc", 18);
-        events.callout(this.x, this.y - 30, "👶 BABY MODE! CRAWL TO THE WORLD! ☀️", "#ffd166");
+        events.callout(this.x, this.y - 30, "👶 BABY MODE! HEAD TO THE HOSPITAL! 🏥", "#ffd166");
       } else {
         events.burst(this.x, this.y, "#ffd166", 12);
       }
     }
 
+    // Hospital Birth Checkpoint: crossing hospitalX launches FULL 3D HOSPITAL ESCAPE!
+    if (!this.inHospital && this.x >= track.hospitalX) {
+      this.inHospital = true;
+      this.isBaby = true;
+      this.r = this.isPlayer || this.isRemote ? 13 : 11;
+      this.stamina = 100;
+      this.boostTimer = 0.9;
+      if (events.onEnterHospital) events.onEnterHospital(this);
+    }
+
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Organic tissue channel bounds (gentle rhythmic contraction pulse during Phase 2!)
-    const squeeze = this.isBaby ? Math.sin(this.x * 0.008) * 14 + 10 : 0;
-    const pad = 42 + squeeze;
+    // Organic tissue channel bounds in Phase 1/2; crisp straight hospital walls in Phase 3!
+    const squeeze = (this.isBaby && !this.inHospital) ? Math.sin(this.x * 0.008) * 14 + 10 : 0;
+    const pad = this.inHospital ? 36 : (42 + squeeze);
     if (this.y < pad) { this.y = pad; this.vy = Math.abs(this.vy) * 0.45; }
     if (this.y > H - pad) { this.y = H - pad; this.vy = -Math.abs(this.vy) * 0.45; }
 
@@ -861,17 +1008,20 @@ class Swimmer {
   }
 }
 
-function generateTrack(seed = 4242, length = 9600, H = 540) {
+function generateTrack(seed = 4242, length = 11200, H = 540) {
   const rand = mulberry32(seed);
-  // Continuous 2-Phase Race:
-  // Phase 1 (0 -> eggX): Bio-Sprint to the Egg -> transforms every racer into a crawling baby!
-  // Phase 2 (eggX -> finishX): Crawl through the Uterine Tract & emerge into the sunlit Outside World!
-  const eggX = Math.round(length * 0.56);
+  // Continuous 3-Phase Race:
+  // Phase 1 (0 -> eggX): 2D Bio-Sprint to the Egg -> transforms into a crawling baby!
+  // Phase 2 (eggX -> hospitalX): 2D Delivery Canal Crawl to the Maternity Ward!
+  // Phase 3 (hospitalX -> finishX): FULL 3D HOSPITAL ESCAPE -> burst out the Exit Doors!
+  const eggX = Math.round(length * 0.34);
+  const hospitalX = Math.round(length * 0.52);
   const finishX = length;
   const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], cushions = [], bokeh = [];
+  const doctors = [], stretchers = [], puddles = [];
 
-  // Phase 1 obstacles & gadgets (0 -> eggX - 420)
-  for (let x = 560; x < eggX - 420; x += 225) {
+  // Phase 1 obstacles & gadgets (0 -> eggX - 380)
+  for (let x = 560; x < eggX - 380; x += 225) {
     const roll = rand();
     if (roll < 0.40) {
       mucus.push({
@@ -918,10 +1068,9 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     }
   }
 
-  // Phase 2: Uterine Tract Crawl to the Outside World (eggX + 260 -> finishX - 320)
-  for (let x = eggX + 260; x < finishX - 300; x += 230) {
-    // Soft pink bouncy contraction cushions to weave between
-    if (rand() < 0.62) {
+  // Phase 2: Uterine Tract Crawl to the Maternity Hospital (eggX + 220 -> hospitalX - 200)
+  for (let x = eggX + 220; x < hospitalX - 200; x += 235) {
+    if (rand() < 0.58) {
       const baseY = 105 + rand() * (H - 210);
       cushions.push({
         x: x + rand() * 75,
@@ -933,18 +1082,16 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
         ph: rand() * Math.PI * 2
       });
     }
-    if (rand() < 0.38) {
+    if (rand() < 0.40) {
       rings.push({ x: x + 40, y: 100 + rand() * (H - 200), r: 26 });
     }
-    // Milk bottle boosts, teddy shields, AND chaos sabotage gadgets while crawling!
-    if (rand() < 0.72) {
+    if (rand() < 0.70) {
       const pRoll = rand();
       const kind =
-        pRoll < 0.34 ? "milk" :
-        pRoll < 0.50 ? "teddy" :
-        pRoll < 0.66 ? "rocket" :
-        pRoll < 0.78 ? "mine" :
-        pRoll < 0.88 ? "yoink" : "dizzy";
+        pRoll < 0.38 ? "milk" :
+        pRoll < 0.54 ? "teddy" :
+        pRoll < 0.70 ? "rocket" :
+        pRoll < 0.82 ? "mine" : "yoink";
       orbs.push({ x: x + 135, y: 94 + rand() * (H - 188), r: 14, kind, taken: false });
     }
     if (rand() < 0.28) {
@@ -955,6 +1102,61 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
         h: 66 + rand() * 20,
         strength: 135 + rand() * 55
       });
+    }
+  }
+
+  // Phase 3: FULL 3D HOSPITAL ESCAPE (hospitalX + 260 -> finishX - 340)
+  for (let x = hospitalX + 260; x < finishX - 340; x += 245) {
+    const roll = rand();
+    // Patrolling 3D Doctors & Nurses across the hospital hallway!
+    if (roll < 0.62) {
+      const baseY = 100 + rand() * (H - 200);
+      doctors.push({
+        x: x + rand() * 80,
+        y: baseY,
+        baseY,
+        r: 22,
+        amp: 55 + rand() * 95,
+        spd: 1.15 + rand() * 1.45,
+        ph: rand() * Math.PI * 2,
+        stunTimer: 0
+      });
+    }
+    // Rolling 3D Hospital Stretchers
+    if (roll > 0.45 && roll < 0.88) {
+      const baseY = 105 + rand() * (H - 210);
+      stretchers.push({
+        x: x + 115 + rand() * 65,
+        y: baseY,
+        baseY,
+        r: 24,
+        amp: 45 + rand() * 80,
+        spd: 0.9 + rand() * 1.15,
+        ph: rand() * Math.PI * 2
+      });
+    }
+    // Wet-floor mop puddles + yellow cones
+    if (rand() < 0.38) {
+      puddles.push({
+        x: x + 45 + rand() * 80,
+        y: 88 + rand() * (H - 176),
+        r: 32 + rand() * 16
+      });
+    }
+    // Blue neon floor speed pads
+    if (rand() < 0.42) {
+      rings.push({ x: x + 30, y: 94 + rand() * (H - 188), r: 28 });
+    }
+    // 3D Glowing Milk Bottles, Teddy Shields & Sabotage Crates!
+    if (rand() < 0.72) {
+      const pRoll = rand();
+      const kind =
+        pRoll < 0.36 ? "milk" :
+        pRoll < 0.50 ? "teddy" :
+        pRoll < 0.68 ? "rocket" :
+        pRoll < 0.80 ? "mine" :
+        pRoll < 0.90 ? "yoink" : "dizzy";
+      orbs.push({ x: x + 145, y: 88 + rand() * (H - 176), r: 16, kind, taken: false });
     }
   }
 
@@ -969,7 +1171,7 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
   }
 
   const boss = {
-    x: eggX - 330,
+    x: eggX - 280,
     y: H / 2,
     baseY: H / 2,
     r: 50,
@@ -979,9 +1181,20 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     stunTimer: 0
   };
 
+  const hospitalBoss = {
+    x: finishX - 250,
+    y: H / 2,
+    baseY: H / 2,
+    r: 34,
+    amp: 155,
+    spd: 1.45,
+    ph: rand() * Math.PI * 2,
+    stunTimer: 0
+  };
+
   return {
-    seed, length, eggX, finishX,
+    seed, length, eggX, hospitalX, finishX,
     egg: { x: eggX, y: H / 2, r: 66 },
-    boss, mucus, wbcs, cushions, rings, orbs, currents, bokeh
+    boss, hospitalBoss, mucus, wbcs, cushions, doctors, stretchers, puddles, rings, orbs, currents, bokeh
   };
 }

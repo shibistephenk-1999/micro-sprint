@@ -1,0 +1,763 @@
+/**
+ * hospital3d.js — Low-Poly 3D Hospital Escape Renderer (Three.js WebGL)
+ * Seamless Phase 3 continuation of Micro Sprint!
+ * Renders the Maternity Ward, hospital corridor, animated 3D crawling babies
+ * (with hats & nameplates), patrolling 3D doctors/nurses, rolling stretchers,
+ * wet-floor cones, glowing milk/gadget pickups, 3D rockets/mines, glass EXIT doors,
+ * and the sunny Outside World with a flashing 3D Ambulance!
+ */
+const Hospital3D = (() => {
+  const SCALE_Z = 0.042; // 100 track px = 4.2 3D units forward (-Z)
+  const HALL_HALF_W = 7.4; // Hallway playable width: -7.4 to +7.4
+  const WALL_X = 9.0;
+  const CEIL_Y = 7.2;
+
+  let container = null;
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let worldGroup = null;
+  let initialized = false;
+  let active = false;
+  let trackRef = null;
+  let logicalH = 540;
+
+  // Dynamic 3D entity pools
+  const babyMeshes = new Map(); // swimmer.id -> { root, head, armL, armR, legL, legR, shield, dizzy, label }
+  let doctorMeshes = [];
+  let stretcherMeshes = [];
+  let pickupMeshes = []; // { orb, mesh }
+  let bossMesh = null;
+  let exitDoorL = null;
+  let exitDoorR = null;
+  let sirenRed = null;
+  let sirenBlue = null;
+  const rocketMeshes = [];
+  const mineMeshes = [];
+  let ecgTextures = [];
+
+  // Shared materials & procedural textures (baked once for 60/120 FPS!)
+  let mats = null;
+
+  function to3DX(y) {
+    return ((y - logicalH * 0.5) / (logicalH * 0.5)) * HALL_HALF_W;
+  }
+  function to3DZ(x) {
+    return -(x - (trackRef ? trackRef.hospitalX : 0)) * SCALE_Z;
+  }
+
+  function makeCanvasTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    drawFn(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeatX, repeatY);
+    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  function buildMaterials() {
+    const floorTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = "#e2f1f4";
+      ctx.fillRect(0, 0, w, h);
+      // Clean hospital checkerboard tiles
+      ctx.fillStyle = "#cde5eb";
+      ctx.fillRect(0, 0, w / 2, h / 2);
+      ctx.fillRect(w / 2, h / 2, w / 2, h / 2);
+      ctx.strokeStyle = "rgba(100, 145, 160, 0.28)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, w / 2, h / 2);
+      ctx.strokeRect(w / 2, 0, w / 2, h / 2);
+      ctx.strokeRect(0, h / 2, w / 2, h / 2);
+      ctx.strokeRect(w / 2, h / 2, w / 2, h / 2);
+      // Subtle center green-yellow EXIT guide stripe
+      ctx.fillStyle = "rgba(34, 197, 94, 0.14)";
+      ctx.fillRect(w * 0.45, 0, w * 0.1, h);
+    }, 6, 48);
+
+    const wallTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+      // Upper sterile cream/white wall
+      ctx.fillStyle = "#eef6f8";
+      ctx.fillRect(0, 0, w, h * 0.58);
+      // Mint hospital lower wainscot
+      ctx.fillStyle = "#9cd5ce";
+      ctx.fillRect(0, h * 0.58, w, h * 0.42);
+      // Teal bumper rail
+      ctx.fillStyle = "#2b7a78";
+      ctx.fillRect(0, h * 0.56, w, h * 0.05);
+      // Red emergency stripe
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(0, h * 0.92, w, h * 0.04);
+      // Vertical panel seams
+      ctx.strokeStyle = "rgba(15, 50, 60, 0.12)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+    }, 36, 1);
+
+    const signTex = (text, bg = "#0f766e", fg = "#ffffff") => makeCanvasTex(256, 96, (ctx, w, h) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = fg;
+      ctx.font = "900 34px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, w / 2, h / 2);
+    });
+
+    const crossTex = makeCanvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(w * 0.38, h * 0.14, w * 0.24, h * 0.72);
+      ctx.fillRect(w * 0.14, h * 0.38, w * 0.72, h * 0.24);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+    });
+
+    const ecgTex = makeCanvasTex(256, 128, (ctx, w, h) => {
+      ctx.fillStyle = "#041614";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.18)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = 0; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      ctx.strokeStyle = "#22c55e";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 68); ctx.lineTo(52, 68); ctx.lineTo(68, 52); ctx.lineTo(82, 84);
+      ctx.lineTo(98, 18); ctx.lineTo(116, 108); ctx.lineTo(132, 68); ctx.lineTo(256, 68);
+      ctx.stroke();
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "bold 20px monospace";
+      ctx.fillText("BPM 168", 156, 26);
+    });
+    ecgTextures = [ecgTex];
+
+    return {
+      floor: new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.28, metalness: 0.08 }),
+      wall: new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.65, metalness: 0.05 }),
+      ceil: new THREE.MeshStandardMaterial({ color: 0xdbe9ee, roughness: 0.85 }),
+      lightStrip: new THREE.MeshBasicMaterial({ color: 0xf0fdff }),
+      doorWood: new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.45, metalness: 0.15 }),
+      doorFrame: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.4 }),
+      cross: new THREE.MeshBasicMaterial({ map: crossTex }),
+      ecg: new THREE.MeshBasicMaterial({ map: ecgTex }),
+      exitSign: new THREE.MeshBasicMaterial({ map: signTex("EXIT →", "#16a34a", "#ffffff") }),
+      wardSign: new THREE.MeshBasicMaterial({ map: signTex("MATERNITY", "#0284c7", "#ffffff") }),
+      nurserySign: new THREE.MeshBasicMaterial({ map: signTex("NURSERY", "#db2777", "#ffffff") }),
+      skin: new THREE.MeshStandardMaterial({ color: 0xffd5b8, roughness: 0.65 }),
+      diaper: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }),
+      coat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }),
+      scrubs: new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55 }),
+      nursePink: new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.5 }),
+      chrome: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.85 }),
+      puddle: new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.74 }),
+      coneYellow: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }),
+      glassDoor: new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.52 }),
+      grass: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 }),
+      road: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
+      milkWhite: new THREE.MeshStandardMaterial({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.35, roughness: 0.2 }),
+      padGlow: new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+    };
+  }
+
+  function makeNameSprite(text, color) {
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 64;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "rgba(6, 18, 30, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(14, 10, 228, 44, 14);
+    ctx.fill();
+    ctx.strokeStyle = color || "#5ef2ff";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 24px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText((text || "Baby").slice(0, 14), 128, 32);
+    const tex = new THREE.CanvasTexture(c);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sp.scale.set(2.4, 0.6, 1);
+    return sp;
+  }
+
+  function init(parentEl) {
+    if (initialized || typeof THREE === "undefined") return false;
+    container = document.createElement("div");
+    container.id = "hospital-3d";
+    container.className = "hospital-3d hidden";
+    parentEl.insertBefore(container, parentEl.firstChild.nextSibling);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x93c5fd);
+    scene.fog = new THREE.Fog(0xdbeafe, 24, 96);
+
+    camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.2, 180);
+
+    // Bright sterile hospital ambient + warm directional sun
+    const hemi = new THREE.HemisphereLight(0xf0fdff, 0x64748b, 1.15);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xfffbeb, 1.0);
+    dir.position.set(12, 22, 14);
+    scene.add(dir);
+
+    mats = buildMaterials();
+    worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    window.addEventListener("resize", resize);
+    initialized = true;
+    resize();
+    return true;
+  }
+
+  function resize() {
+    if (!initialized || !container || !renderer) return;
+    const p = container.parentElement;
+    const w = Math.max(240, p ? p.clientWidth : window.innerWidth);
+    const h = Math.max(200, p ? p.clientHeight : window.innerHeight);
+    camera.aspect = w / h;
+    // Widen FOV slightly in portrait mode so mobile players see the entire hallway clearly!
+    camera.fov = w < h ? 72 : 58;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+
+  function clearWorld() {
+    while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]);
+    babyMeshes.clear();
+    doctorMeshes = [];
+    stretcherMeshes = [];
+    pickupMeshes = [];
+    rocketMeshes.length = 0;
+    mineMeshes.length = 0;
+    bossMesh = null;
+    exitDoorL = null;
+    exitDoorR = null;
+    sirenRed = null;
+    sirenBlue = null;
+  }
+
+  function buildBabyMesh(swimmer) {
+    const root = new THREE.Group();
+    const accentMat = new THREE.MeshStandardMaterial({ color: swimmer.color || "#5ef2ff", roughness: 0.4 });
+
+    // Ground shadow blob
+    const sh = new THREE.Mesh(
+      new THREE.CircleGeometry(0.75, 16),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 })
+    );
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = 0.03;
+    root.add(sh);
+
+    const bodyGrp = new THREE.Group();
+    root.add(bodyGrp);
+
+    // Chubby crawling diaper torso (horizontal crawling posture!)
+    const diaper = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.56, 0.88), mats.diaper);
+    diaper.position.set(0, 0.44, 0.16);
+    bodyGrp.add(diaper);
+
+    // Colored baby onesie stripe / safety pin band
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.52), accentMat);
+    band.position.set(0, 0.48, -0.06);
+    bodyGrp.add(band);
+
+    // Big cute round baby head facing forward (-Z)
+    const head = new THREE.Group();
+    head.position.set(0, 0.72, -0.48);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), mats.skin);
+    head.add(skull);
+    // Rosy cheeks + eyes + cute pacifier!
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), eyeMat);
+    eyeL.position.set(-0.16, 0.06, -0.4);
+    const eyeR = eyeL.clone(); eyeR.position.x = 0.16;
+    head.add(eyeL, eyeR);
+    const paci = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 12), accentMat);
+    paci.position.set(0, -0.1, -0.44);
+    head.add(paci);
+
+    // 3D Hats!
+    if (swimmer.hat === "crown") {
+      const cr = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.25 }));
+      cr.position.set(0, 0.5, 0);
+      head.add(cr);
+    } else if (swimmer.hat === "cowboy") {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
+      brim.position.set(0, 0.42, 0);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.48), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+      top.position.set(0, 0.56, 0);
+      head.add(brim, top);
+    } else if (swimmer.hat === "tophat") {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+      brim.position.set(0, 0.42, 0);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.42, 12), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      cyl.position.set(0, 0.64, 0);
+      head.add(brim, cyl);
+    } else if (swimmer.hat === "horns") {
+      const hm = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+      const h1 = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.34, 8), hm);
+      h1.position.set(-0.26, 0.52, 0); h1.rotation.z = 0.35;
+      const h2 = h1.clone(); h2.position.x = 0.26; h2.rotation.z = -0.35;
+      head.add(h1, h2);
+    } else if (swimmer.hat === "shades") {
+      const shM = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const g = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.14, 0.1), shM);
+      g.position.set(0, 0.07, -0.42);
+      head.add(g);
+    }
+    bodyGrp.add(head);
+
+    // Animated crawling arms & legs
+    const limbGeo = new THREE.BoxGeometry(0.22, 0.22, 0.48);
+    const armL = new THREE.Mesh(limbGeo, mats.skin); armL.position.set(-0.5, 0.2, -0.32);
+    const armR = new THREE.Mesh(limbGeo, mats.skin); armR.position.set(0.5, 0.2, -0.32);
+    const legL = new THREE.Mesh(limbGeo, mats.skin); legL.position.set(-0.46, 0.18, 0.44);
+    const legR = new THREE.Mesh(limbGeo, mats.skin); legR.position.set(0.46, 0.18, 0.44);
+    bodyGrp.add(armL, armR, legL, legR);
+
+    // Shield bubble
+    const shield = new THREE.Mesh(
+      new THREE.SphereGeometry(1.15, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x38ef7d, transparent: true, opacity: 0.24, wireframe: true })
+    );
+    shield.position.set(0, 0.6, 0);
+    shield.visible = false;
+    root.add(shield);
+
+    // Floating nameplate
+    const label = makeNameSprite(swimmer.label, swimmer.color);
+    label.position.set(0, 1.9, 0);
+    root.add(label);
+
+    worldGroup.add(root);
+    return { root, bodyGrp, head, armL, armR, legL, legR, shield, label };
+  }
+
+  function buildDoctorMesh(isNurse, isBoss = false) {
+    const g = new THREE.Group();
+    const sc = isBoss ? 1.7 : 1.05;
+    g.scale.set(sc, sc, sc);
+    const coatMat = isBoss ? mats.nursePink : (isNurse ? mats.scrubs : mats.coat);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.35, 0.52), coatMat);
+    torso.position.y = 1.45;
+    g.add(torso);
+
+    // Red Cross badge on chest
+    const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.38), mats.cross);
+    badge.position.set(0, 1.62, 0.27);
+    g.add(badge);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), mats.skin);
+    head.position.y = 2.48;
+    g.add(head);
+
+    // Doctor mirror headband or Nurse cap
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(isNurse || isBoss ? 0.54 : 0.34, 0.22, 0.22),
+      mats.diaper
+    );
+    cap.position.set(0, 2.86, 0.05);
+    g.add(cap);
+
+    // Legs & arms
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.85, 0.32), legMat); legL.position.set(-0.24, 0.42, 0);
+    const legR = legL.clone(); legR.position.x = 0.24;
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 0.26), coatMat); armL.position.set(-0.62, 1.5, 0);
+    const armR = armL.clone(); armR.position.x = 0.62;
+    g.add(legL, legR, armL, armR);
+
+    // Floating red alert "!" above head
+    const alert = makeNameSprite(isBoss ? "🚨 HEAD NURSE!" : (isNurse ? "👩‍⚕️ NURSE!" : "👨‍⚕️ DOCTOR!"), "#ef4444");
+    alert.position.set(0, 3.45, 0);
+    alert.scale.set(2.1, 0.52, 1);
+    g.add(alert);
+
+    worldGroup.add(g);
+    return { g, legL, legR, armL, armR };
+  }
+
+  function buildStretcherMesh() {
+    const g = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 1.2), mats.chrome);
+    frame.position.y = 0.85;
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.26, 1.08), mats.diaper);
+    mattress.position.y = 1.06;
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.72), mats.scrubs);
+    pillow.position.set(-0.7, 1.24, 0);
+    g.add(frame, mattress, pillow);
+    // 4 wheels/legs
+    [[-0.9, -0.45], [0.9, -0.45], [-0.9, 0.45], [0.9, 0.45]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.85, 8), mats.chrome);
+      leg.position.set(lx, 0.42, lz);
+      g.add(leg);
+    });
+    // IV drip pole
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), mats.chrome);
+    pole.position.set(0.95, 1.85, -0.45);
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.12), mats.glassDoor);
+    bag.position.set(0.95, 2.75, -0.45);
+    g.add(pole, bag);
+    worldGroup.add(g);
+    return g;
+  }
+
+  function buildTrackScene(track, swimmers, H) {
+    if (!initialized) return;
+    trackRef = track;
+    logicalH = H;
+    clearWorld();
+
+    const hospLen = Math.max(40, (track.finishX - track.hospitalX) * SCALE_Z);
+
+    // 1. Hospital Corridor Floor, Walls, Ceiling
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 14), mats.floor);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -hospLen / 2 + 4);
+    worldGroup.add(floor);
+
+    const wallGeo = new THREE.PlaneGeometry(hospLen + 14, CEIL_Y);
+    const leftWall = new THREE.Mesh(wallGeo, mats.wall);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-WALL_X, CEIL_Y / 2, -hospLen / 2 + 4);
+    const rightWall = new THREE.Mesh(wallGeo, mats.wall);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(WALL_X, CEIL_Y / 2, -hospLen / 2 + 4);
+    worldGroup.add(leftWall, rightWall);
+
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 14), mats.ceil);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.set(0, CEIL_Y, -hospLen / 2 + 4);
+    worldGroup.add(ceil);
+
+    // 2. Repeating Fluorescent Ceiling Lights, Ward Doors, Red Crosses, ECG Monitors & EXIT Signs
+    const lightGeo = new THREE.BoxGeometry(4.4, 0.12, 1.4);
+    const doorGeo = new THREE.BoxGeometry(0.18, 4.3, 2.4);
+    const signGeo = new THREE.PlaneGeometry(2.6, 0.95);
+    const ecgGeo = new THREE.PlaneGeometry(2.2, 1.15);
+    const crossGeo = new THREE.PlaneGeometry(1.5, 1.5);
+
+    for (let z = -4; z > -hospLen + 6; z -= 14) {
+      // Overhead fluorescent light
+      const fl = new THREE.Mesh(lightGeo, mats.lightStrip);
+      fl.position.set(0, CEIL_Y - 0.08, z);
+      worldGroup.add(fl);
+
+      // Left & Right hospital ward doors
+      const dL = new THREE.Mesh(doorGeo, mats.doorWood);
+      dL.position.set(-WALL_X + 0.1, 2.15, z - 2);
+      const dR = new THREE.Mesh(doorGeo, mats.doorWood);
+      dR.position.set(WALL_X - 0.1, 2.15, z - 6);
+      worldGroup.add(dL, dR);
+
+      // Hanging green EXIT sign every 28 units
+      if (Math.abs(Math.round(z)) % 28 < 14) {
+        const ex = new THREE.Mesh(signGeo, mats.exitSign);
+        ex.position.set(0, CEIL_Y - 0.85, z);
+        worldGroup.add(ex);
+      }
+
+      // Wall Red Cross + Glowing ECG Monitor
+      const cr = new THREE.Mesh(crossGeo, mats.cross);
+      cr.rotation.y = Math.PI / 2;
+      cr.position.set(-WALL_X + 0.12, 4.5, z - 7);
+      const mon = new THREE.Mesh(ecgGeo, mats.ecg);
+      mon.rotation.y = -Math.PI / 2;
+      mon.position.set(WALL_X - 0.12, 4.1, z - 1);
+      worldGroup.add(cr, mon);
+
+      // Ward signs above doors
+      const ws = new THREE.Mesh(signGeo, Math.abs(z) % 28 < 14 ? mats.wardSign : mats.nurserySign);
+      ws.rotation.y = Math.PI / 2;
+      ws.position.set(-WALL_X + 0.15, 4.9, z - 2);
+      worldGroup.add(ws);
+    }
+
+    // 3. GIANT GLASS HOSPITAL EXIT DOORS + SUNNY OUTSIDE WORLD + 3D AMBULANCE!
+    const exitZ = -hospLen;
+    const headerBar = new THREE.Mesh(new THREE.BoxGeometry(WALL_X * 2, 1.7, 0.8), mats.doorFrame);
+    headerBar.position.set(0, CEIL_Y - 0.85, exitZ);
+    worldGroup.add(headerBar);
+
+    const bigExit = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.35), mats.exitSign);
+    bigExit.position.set(0, CEIL_Y - 0.85, exitZ + 0.45);
+    worldGroup.add(bigExit);
+
+    // Sliding glass doors (open automatically as you approach!)
+    exitDoorL = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.5, 0.2), mats.glassDoor);
+    exitDoorL.position.set(-2.25, 2.75, exitZ);
+    exitDoorR = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.5, 0.2), mats.glassDoor);
+    exitDoorR.position.set(2.25, 2.75, exitZ);
+    worldGroup.add(exitDoorL, exitDoorR);
+
+    // Sunny outside lawn, road, and parked 3D Ambulance!
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(90, 65), mats.grass);
+    grass.rotation.x = -Math.PI / 2;
+    grass.position.set(0, -0.04, exitZ - 32);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(90, 12), mats.road);
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0.01, exitZ - 14);
+    worldGroup.add(grass, road);
+
+    // Parked 3D Ambulance right outside the hospital exit!
+    const amb = new THREE.Group();
+    amb.position.set(5.2, 0, exitZ - 12);
+    amb.rotation.y = -0.35;
+    const ambBody = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.9, 2.9), mats.diaper);
+    ambBody.position.y = 1.9;
+    const ambStripe = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.45, 2.96), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    ambStripe.position.y = 1.5;
+    const ambCab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.1, 2.7), mats.diaper);
+    ambCab.position.set(-3.8, 1.5, 0);
+    const ambWind = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.9, 2.3), mats.glassDoor);
+    ambWind.position.set(-4.76, 1.95, 0);
+    sirenRed = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.8), new THREE.MeshBasicMaterial({ color: 0xff2244 }));
+    sirenRed.position.set(-3.4, 2.72, -0.55);
+    sirenBlue = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    sirenBlue.position.set(-3.4, 2.72, 0.55);
+    amb.add(ambBody, ambStripe, ambCab, ambWind, sirenRed, sirenBlue);
+    worldGroup.add(amb);
+
+    // 4. Phase 3 Wet-Floor Puddles + Yellow Caution Cones
+    if (track.puddles) {
+      const coneGeo = new THREE.ConeGeometry(0.42, 0.95, 4);
+      for (const pd of track.puddles) {
+        const px = to3DX(pd.y), pz = to3DZ(pd.x);
+        const rad = Math.max(1.2, pd.r * 0.042);
+        const puddle = new THREE.Mesh(new THREE.CircleGeometry(rad, 16), mats.puddle);
+        puddle.rotation.x = -Math.PI / 2;
+        puddle.position.set(px, 0.04, pz);
+        const cone = new THREE.Mesh(coneGeo, mats.coneYellow);
+        cone.position.set(px + rad * 0.55, 0.48, pz);
+        worldGroup.add(puddle, cone);
+      }
+    }
+
+    // 5. Phase 3 Floor Speed Pads (from track.rings inside hospital!)
+    for (const ring of track.rings) {
+      if (ring.x < track.hospitalX) continue;
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.6), mats.padGlow);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(to3DX(ring.y), 0.05, to3DZ(ring.x));
+      worldGroup.add(pad);
+    }
+
+    // 6. Phase 3 Pickups (Glowing 3D Milk Bottles, Teddy Shields, Chaos Crates!)
+    const orbColors = {
+      milk: 0x38bdf8, teddy: 0xf472b6, rocket: 0xff5e3a,
+      mine: 0xa3e635, yoink: 0x60a5fa, dizzy: 0xc084fc, atp: 0xfacc15
+    };
+    for (const orb of track.orbs) {
+      if (orb.x < track.hospitalX) continue;
+      const col = orbColors[orb.kind] || 0x38bdf8;
+      const geo = orb.kind === "milk"
+        ? new THREE.CylinderGeometry(0.24, 0.28, 0.92, 10)
+        : new THREE.OctahedronGeometry(0.52, 0);
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        color: col, emissive: col, emissiveIntensity: 0.55, roughness: 0.2
+      }));
+      m.position.set(to3DX(orb.y), 0.85, to3DZ(orb.x));
+      worldGroup.add(m);
+      pickupMeshes.push({ orb, mesh: m });
+    }
+
+    // 7. Patrolling 3D Doctors & Nurses
+    if (track.doctors) {
+      track.doctors.forEach((doc, idx) => {
+        const dm = buildDoctorMesh(idx % 2 === 1, false);
+        dm.g.position.set(to3DX(doc.y), 0, to3DZ(doc.x));
+        doctorMeshes.push({ doc, ...dm });
+      });
+    }
+
+    // 8. Rolling 3D Stretchers
+    if (track.stretchers) {
+      track.stretchers.forEach((st) => {
+        const sm = buildStretcherMesh();
+        sm.position.set(to3DX(st.y), 0, to3DZ(st.x));
+        stretcherMeshes.push({ st, mesh: sm });
+      });
+    }
+
+    // 9. Hospital Exit Boss: HEAD NURSE RATCHET!
+    if (track.hospitalBoss) {
+      bossMesh = buildDoctorMesh(true, true);
+      bossMesh.g.position.set(to3DX(track.hospitalBoss.y), 0, to3DZ(track.hospitalBoss.x));
+    }
+
+    // 10. All Crawling 3D Babies (Player + Friends + AI!)
+    for (const s of swimmers) {
+      babyMeshes.set(s.id, buildBabyMesh(s));
+    }
+  }
+
+  function setActive(on) {
+    if (!initialized) return;
+    active = Boolean(on);
+    container.classList.toggle("hidden", !active);
+    if (active) resize();
+  }
+
+  function isActive() { return active; }
+
+  function render(elapsed, focusSwimmer, swimmers, rockets, mines, shakeMag) {
+    if (!initialized || !active || !trackRef) return;
+
+    // Sync all 3D crawling babies
+    for (const s of swimmers) {
+      let bm = babyMeshes.get(s.id);
+      if (!bm) { bm = buildBabyMesh(s); babyMeshes.set(s.id, bm); }
+      const inHosp = s.x >= trackRef.hospitalX - 180;
+      bm.root.visible = inHosp;
+      if (!inHosp) continue;
+
+      bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
+      // Lean into steering & pinwheel spin when bonked!
+      if (s.spinTimer > 0) {
+        bm.bodyGrp.rotation.y = s.spinAngle;
+      } else {
+        bm.bodyGrp.rotation.y = -Math.max(-0.55, Math.min(0.55, s.vy * 0.0022));
+      }
+      // Cute rapid baby crawl limb pumping!
+      const crawl = Math.sin(elapsed * 16 + s.phase);
+      bm.armL.position.z = -0.32 + crawl * 0.24;
+      bm.armR.position.z = -0.32 - crawl * 0.24;
+      bm.legL.position.z = 0.44 - crawl * 0.24;
+      bm.legR.position.z = 0.44 + crawl * 0.24;
+      bm.head.rotation.z = crawl * 0.1;
+      bm.shield.visible = s.shieldTimer > 0;
+    }
+
+    // Sync patrolling 3D Doctors & Nurses
+    for (const dm of doctorMeshes) {
+      const stunned = dm.doc.stunTimer > 0;
+      dm.g.position.set(to3DX(dm.doc.y), 0, to3DZ(dm.doc.x));
+      if (stunned) {
+        dm.g.rotation.y += 0.25;
+        dm.g.rotation.z = 0.4;
+      } else {
+        dm.g.rotation.z = 0;
+        const walk = Math.sin(elapsed * 9 + dm.doc.ph);
+        dm.legL.rotation.x = walk * 0.55;
+        dm.legR.rotation.x = -walk * 0.55;
+        dm.armL.rotation.x = -walk * 0.5;
+        dm.armR.rotation.x = walk * 0.5;
+        dm.g.rotation.y = Math.cos(elapsed * dm.doc.spd + dm.doc.ph) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+    }
+
+    // Sync rolling stretchers
+    for (const sm of stretcherMeshes) {
+      sm.mesh.position.set(to3DX(sm.st.y), 0, to3DZ(sm.st.x));
+    }
+
+    // Sync Boss Head Nurse Ratchet
+    if (bossMesh && trackRef.hospitalBoss) {
+      const hb = trackRef.hospitalBoss;
+      bossMesh.g.position.set(to3DX(hb.y), 0, to3DZ(hb.x));
+      if (hb.stunTimer > 0) {
+        bossMesh.g.rotation.y += 0.28;
+        bossMesh.g.rotation.z = 0.35;
+      } else {
+        bossMesh.g.rotation.z = 0;
+        const walk = Math.sin(elapsed * 8 + hb.ph);
+        bossMesh.legL.rotation.x = walk * 0.5;
+        bossMesh.legR.rotation.x = -walk * 0.5;
+        bossMesh.g.rotation.y = 0; // faces incoming runaway babies!
+      }
+    }
+
+    // Bob & spin 3D pickups
+    for (const pm of pickupMeshes) {
+      pm.mesh.visible = !pm.orb.taken;
+      if (!pm.orb.taken) {
+        pm.mesh.rotation.y = elapsed * 2.8;
+        pm.mesh.position.y = 0.78 + Math.sin(elapsed * 4.5 + pm.orb.x) * 0.18;
+      }
+    }
+
+    // Sync flying 3D Homing Rockets
+    while (rocketMeshes.length < rockets.length) {
+      const rm = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 1.35, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff5e3a })
+      );
+      rm.rotation.x = -Math.PI / 2;
+      worldGroup.add(rm);
+      rocketMeshes.push(rm);
+    }
+    for (let i = 0; i < rocketMeshes.length; i++) {
+      const rk = rockets[i];
+      if (rk && rk.x >= trackRef.hospitalX - 100) {
+        rocketMeshes[i].visible = true;
+        rocketMeshes[i].position.set(to3DX(rk.y), 0.75, to3DZ(rk.x));
+      } else {
+        rocketMeshes[i].visible = false;
+      }
+    }
+
+    // Sync dropped 3D Slime Mines
+    while (mineMeshes.length < mines.length) {
+      const mm = new THREE.Mesh(
+        new THREE.SphereGeometry(0.5, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0xa3e635, emissive: 0x65a30d, emissiveIntensity: 0.5 })
+      );
+      worldGroup.add(mm);
+      mineMeshes.push(mm);
+    }
+    for (let i = 0; i < mineMeshes.length; i++) {
+      const mn = mines[i];
+      if (mn && mn.x >= trackRef.hospitalX - 100) {
+        mineMeshes[i].visible = true;
+        mineMeshes[i].position.set(to3DX(mn.y), 0.32, to3DZ(mn.x));
+      } else {
+        mineMeshes[i].visible = false;
+      }
+    }
+
+    // Auto-slide Hospital Exit Doors open as any baby approaches the exit!
+    if (exitDoorL && exitDoorR && focusSwimmer) {
+      const distToExit = trackRef.finishX - focusSwimmer.x;
+      const openAmt = Math.max(0, Math.min(1, 1 - distToExit / 520));
+      exitDoorL.position.x = -2.25 - openAmt * 3.8;
+      exitDoorR.position.x = 2.25 + openAmt * 3.8;
+    }
+
+    // Flash parked Ambulance red/blue sirens!
+    if (sirenRed && sirenBlue) {
+      const flash = Math.floor(elapsed * 7) % 2 === 0;
+      sirenRed.material.color.setHex(flash ? 0xff1e42 : 0x450a0a);
+      sirenBlue.material.color.setHex(flash ? 0x0c4a6e : 0x38bdf8);
+    }
+
+    // Smooth 3rd-person Chase Camera behind the crawling baby!
+    const fx = focusSwimmer ? to3DX(focusSwimmer.y) : 0;
+    const fz = focusSwimmer ? to3DZ(focusSwimmer.x) : 0;
+    const sx = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
+    const sy = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
+    camera.position.set(fx * 0.72 + sx, 4.45 + sy, fz + 7.2);
+    camera.lookAt(fx * 0.55, 1.05, fz - 12.0);
+
+    renderer.render(scene, camera);
+  }
+
+  return { init, buildTrackScene, setActive, isActive, render, resize };
+})();
