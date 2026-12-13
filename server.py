@@ -43,6 +43,101 @@ ALLOWED_FILES = {
 ROOMS = {}  # code -> Room
 CLIENTS = {}  # cid -> Client
 
+# Master Owner Live Switch (controlled securely via /admin + ADMIN_KEY env var on Render)
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "").strip()
+GAME_LIVE = os.environ.get("DEFAULT_LIVE", "true").strip().lower() not in ("0", "false", "no", "off")
+ADMIN_FAILS = {}  # ip -> (count, lock_until)
+
+CLOSED_HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Micro Sprint — Offline</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 20%,#152540,#050d17);color:#eaf8ff;font-family:system-ui,sans-serif;padding:20px}
+.box{max-width:460px;width:100%;background:rgba(9,24,38,.95);border:1px solid rgba(255,107,129,.4);border-radius:18px;padding:30px 26px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.badge{display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(255,107,129,.18);border:1px solid rgba(255,107,129,.5);color:#ff8fa3;font-size:.76rem;font-weight:800;letter-spacing:.1em;margin-bottom:14px}
+h1{color:#5ef2ff;font-size:1.7rem;margin-bottom:10px}
+p{color:#b7d9e8;font-size:.92rem;line-height:1.5;margin-bottom:20px}
+.btn{display:inline-block;text-decoration:none;background:linear-gradient(135deg,#00d2d3,#5ef2ff);color:#041520;border-radius:10px;padding:10px 20px;font-weight:800;font-size:.9rem}
+</style></head><body><div class="box">
+<div class="badge">● GAME CURRENTLY CLOSED</div>
+<h1>Micro Sprint is Offline</h1>
+<p>The host has temporarily paused public access. Check back soon or wait for the host to turn the game live!</p>
+<a class="btn" href="/">↻ Check Again</a>
+</div></body></html>""".encode("utf-8")
+
+ADMIN_HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Micro Sprint — Owner Control</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 20%,#152540,#050d17);color:#eaf8ff;font-family:system-ui,sans-serif;padding:20px}
+.card{max-width:460px;width:100%;background:rgba(9,24,38,.96);border:1px solid rgba(94,242,255,.35);border-radius:18px;padding:26px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+h1{color:#5ef2ff;font-size:1.5rem;margin-bottom:6px}
+.sub{color:#a9cfe0;font-size:.86rem;margin-bottom:16px}
+.status{padding:12px;border-radius:12px;font-weight:800;font-size:1rem;margin-bottom:14px}
+.status.on{background:rgba(56,239,125,.16);border:1px solid rgba(56,239,125,.5);color:#7dffb0}
+.status.off{background:rgba(255,107,129,.16);border:1px solid rgba(255,107,129,.5);color:#ff8fa3}
+.stats{font-size:.82rem;color:#9ac5d8;margin-bottom:16px}
+input{width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(94,242,255,.3);color:#fff;border-radius:10px;padding:10px 12px;font-size:.9rem;margin-bottom:12px;outline:none}
+.row{display:flex;gap:10px}
+button{flex:1;border:none;border-radius:10px;padding:12px;font-weight:800;font-size:.9rem;cursor:pointer}
+.btn-on{background:linear-gradient(135deg,#20bf6b,#38ef7d);color:#041c10}
+.btn-off{background:linear-gradient(135deg,#eb3b5a,#ff6b81);color:#fff}
+.msg{margin-top:12px;font-size:.84rem;min-height:1.2em;color:#ffd166;font-weight:600}
+a{display:inline-block;margin-top:14px;color:#5ef2ff;font-size:.84rem}
+</style></head><body><div class="card">
+<h1>Owner Live Switch</h1>
+<p class="sub">Turn Micro Sprint live or offline for everyone instantly.</p>
+<div class="status" id="st">Checking status...</div>
+<div class="stats" id="stats"></div>
+<input id="key" type="password" placeholder="Enter your secret ADMIN_KEY..." autocomplete="current-password">
+<div class="row">
+  <button class="btn-on" id="b-on" type="button">🟢 GO LIVE</button>
+  <button class="btn-off" id="b-off" type="button">🔴 CLOSE GAME</button>
+</div>
+<div class="msg" id="msg"></div>
+<a href="/">← Back to Micro Sprint</a>
+</div>
+<script>
+const st=document.getElementById('st'),stats=document.getElementById('stats'),keyEl=document.getElementById('key'),msg=document.getElementById('msg');
+async function load(){
+  const r=await fetch('/health');const d=await r.json();
+  st.textContent=d.live?'🟢 GAME IS LIVE (Public)':'🔴 GAME IS CLOSED (Offline)';
+  st.className='status '+(d.live?'on':'off');
+  stats.textContent='Online players: '+d.online+' · Active rooms: '+d.rooms+(d.adminConfigured?'':' · ⚠️ Set ADMIN_KEY in Render Environment');
+}
+async function setLive(live){
+  msg.textContent='Updating...';
+  const r=await fetch('/api/admin/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:keyEl.value,live})});
+  const d=await r.json().catch(()=>({}));
+  msg.textContent=r.ok?(d.live?'Game is now LIVE for everyone!':'Game is now CLOSED for everyone.'):(d.msg||'Access denied');
+  load();
+}
+document.getElementById('b-on').onclick=()=>setLive(true);
+document.getElementById('b-off').onclick=()=>setLive(false);
+load();
+</script></body></html>""".encode("utf-8")
+
+
+async def close_all_clients():
+    for cid, c in list(CLIENTS.items()):
+        c.closed = True
+        try:
+            c.writer.write(encode_ws_frame(b"", opcode=0x8))
+            await c.writer.drain()
+        except Exception:
+            pass
+        try:
+            c.writer.close()
+        except Exception:
+            pass
+    CLIENTS.clear()
+    for room in list(ROOMS.values()):
+        if room.broadcast_task:
+            room.broadcast_task.cancel()
+    ROOMS.clear()
+
 
 def make_code():
     chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -447,6 +542,7 @@ async def handle_ws_message(client: Client, msg: dict):
 
 
 async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    global GAME_LIVE
     try:
         raw_head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10.0)
     except Exception:
@@ -469,6 +565,11 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
 
     # Check WebSocket upgrade
     if headers.get("upgrade", "").lower() == "websocket" and "sec-websocket-key" in headers:
+        if not GAME_LIVE:
+            writer.write(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+            writer.close()
+            return
         if len(CLIENTS) >= MAX_CLIENTS:
             writer.write(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n")
             await writer.drain()
@@ -520,11 +621,18 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
 
     # Health check endpoint for cloud hosts (Render/Railway/Fly)
     if path == "/health":
-        body = json.dumps({"ok": True, "online": len(CLIENTS), "rooms": len(ROOMS)}).encode("utf-8")
+        body = json.dumps({
+            "ok": True,
+            "live": GAME_LIVE,
+            "online": len(CLIENTS),
+            "rooms": len(ROOMS),
+            "adminConfigured": bool(ADMIN_KEY),
+        }).encode("utf-8")
         resp = (
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\n"
+            "Cache-Control: no-store\r\n"
             "Connection: close\r\n\r\n"
         ).encode("ascii") + body
         writer.write(resp)
@@ -532,8 +640,91 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
         writer.close()
         return
 
-    # Serve static game files
+    # Owner Control Panel UI (/admin) — always reachable so owner can flip site Live/Closed
+    if method == "GET" and path == "/admin":
+        head = (
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/html; charset=utf-8\r\n"
+            f"Content-Length: {len(ADMIN_HTML)}\r\n"
+            "Cache-Control: no-store\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "X-Frame-Options: DENY\r\n"
+            "Referrer-Policy: no-referrer\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii")
+        writer.write(head + ADMIN_HTML)
+        await writer.drain()
+        writer.close()
+        return
+
+    # Owner Live Switch API (POST /api/admin/toggle)
+    if method == "POST" and path == "/api/admin/toggle":
+        peer = writer.get_extra_info("peername")
+        ip = headers.get("x-forwarded-for", peer[0] if peer else "unknown").split(",")[0].strip()
+        now = time.monotonic()
+        fails, lock_until = ADMIN_FAILS.get(ip, (0, 0.0))
+
+        clen = min(2048, max(0, int(headers.get("content-length", "0") or 0)))
+        raw_body = await reader.readexactly(clen) if clen else b"{}"
+
+        def send_json(status_line, payload):
+            b = json.dumps(payload).encode("utf-8")
+            h = (
+                f"HTTP/1.1 {status_line}\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {len(b)}\r\n"
+                "Cache-Control: no-store\r\n"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii")
+            writer.write(h + b)
+
+        if not ADMIN_KEY:
+            send_json("503 Service Unavailable", {"ok": False, "msg": "Set ADMIN_KEY in Render Environment Variables first."})
+            await writer.drain(); writer.close(); return
+
+        if now < lock_until:
+            send_json("429 Too Many Requests", {"ok": False, "msg": "Too many failed attempts. Wait 60 seconds."})
+            await writer.drain(); writer.close(); return
+
+        try:
+            data = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            data = {}
+
+        provided = str(data.get("key", "")).strip()
+        if not hmac.compare_digest(ADMIN_KEY, provided):
+            fails += 1
+            if fails >= 5:
+                ADMIN_FAILS[ip] = (0, now + 60.0)
+            else:
+                ADMIN_FAILS[ip] = (fails, 0.0)
+            send_json("403 Forbidden", {"ok": False, "msg": "Incorrect ADMIN_KEY."})
+            await writer.drain(); writer.close(); return
+
+        ADMIN_FAILS.pop(ip, None)
+        GAME_LIVE = bool(data.get("live", False))
+        if not GAME_LIVE:
+            await close_all_clients()
+        send_json("200 OK", {"ok": True, "live": GAME_LIVE})
+        await writer.drain()
+        writer.close()
+        return
+
+    # Serve static game files (or clean Closed page when owner turns game offline)
     if method in ("GET", "HEAD") and path in ALLOWED_FILES:
+        if not GAME_LIVE:
+            head = (
+                "HTTP/1.1 503 Service Unavailable\r\n"
+                "Content-Type: text/html; charset=utf-8\r\n"
+                f"Content-Length: {len(CLOSED_HTML)}\r\n"
+                "Cache-Control: no-store\r\n"
+                f"{SEC_HEADERS}"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii")
+            writer.write(head + (b"" if method == "HEAD" else CLOSED_HTML))
+            await writer.drain()
+            writer.close()
+            return
         file_path = ROOT / ALLOWED_FILES[path]
         if file_path.is_file():
             data = file_path.read_bytes()
