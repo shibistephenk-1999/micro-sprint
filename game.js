@@ -573,7 +573,7 @@
       ui.time.textContent = `${elapsed.toFixed(1)}s`;
       ui.stamina.style.width = `${player.stamina.toFixed(0)}%`;
       if (player.rockets > 0) {
-        ui.rocketPill.textContent = `🚀 x${player.rockets} [R]`;
+        ui.rocketPill.textContent = `🚀 x${player.rockets} [Click/Space/R]`;
         ui.rocketPill.classList.remove("hidden");
       } else {
         ui.rocketPill.classList.add("hidden");
@@ -988,16 +988,26 @@
     }
   });
 
+  function tryFireRocket() {
+    if (state === "playing" && player && player.rockets > 0) {
+      player.rockets--;
+      spawnRocket(player, null, false);
+      return true;
+    }
+    return false;
+  }
+
   // ---- UI & Keyboard Bindings ----
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button === 0) tryFireRocket();
+  });
+
   window.addEventListener("keydown", (e) => {
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
-    if (e.code === "KeyR" && !e.repeat) {
-      if (state === "playing" && player && player.rockets > 0) {
-        player.rockets--;
-        spawnRocket(player, null, false);
-      }
+    if ((e.code === "KeyR" || e.code === "Space") && !e.repeat) {
+      tryFireRocket();
     }
     if (e.code === "KeyM") {
       BioAudio.muted = !BioAudio.muted;

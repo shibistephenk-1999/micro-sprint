@@ -336,7 +336,7 @@ class Swimmer {
           if (this.isPlayer) {
             this.rockets = Math.min(2, this.rockets + 1);
             BioAudio.orb();
-            events.callout(this.x, this.y - 20, "🚀 ROCKET! [R]", "#ff7b54");
+            events.callout(this.x, this.y - 20, "🚀 ROCKET! [Click/Space/R]", "#ff7b54");
             events.burst(orb.x, orb.y, "#ff5e3a", 14);
           } else if (!events.isMultiplayer && Math.random() < 0.88) {
             // Ruthless Apex AI immediately locks & fires rockets at whoever is ahead!
