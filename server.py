@@ -28,7 +28,7 @@ SEC_HEADERS = (
     "X-Content-Type-Options: nosniff\r\n"
     "X-Frame-Options: DENY\r\n"
     "Referrer-Policy: no-referrer\r\n"
-    "Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;\r\n"
+    "Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;\r\n"
 )
 ALLOWED_FILES = {
     "/": "index.html",
@@ -53,6 +53,27 @@ ALLOWED_FILES = {
     "/assets/sprites/char_elder.png": "assets/sprites/char_elder.png",
     "/assets/sprites/char_doctor.png": "assets/sprites/char_doctor.png",
     "/assets/sprites/char_rip.png": "assets/sprites/char_rip.png",
+    "/assets/voices/cs_egg.mp3": "assets/voices/cs_egg.mp3",
+    "/assets/voices/cs_hosp1.mp3": "assets/voices/cs_hosp1.mp3",
+    "/assets/voices/cs_hosp2.mp3": "assets/voices/cs_hosp2.mp3",
+    "/assets/voices/cs_road.mp3": "assets/voices/cs_road.mp3",
+    "/assets/voices/cs_bike.mp3": "assets/voices/cs_bike.mp3",
+    "/assets/voices/cs_elder.mp3": "assets/voices/cs_elder.mp3",
+    "/assets/voices/cs_rip.mp3": "assets/voices/cs_rip.mp3",
+    "/assets/voices/hit_truck1.mp3": "assets/voices/hit_truck1.mp3",
+    "/assets/voices/hit_truck2.mp3": "assets/voices/hit_truck2.mp3",
+    "/assets/voices/hit_car1.mp3": "assets/voices/hit_car1.mp3",
+    "/assets/voices/hit_car2.mp3": "assets/voices/hit_car2.mp3",
+    "/assets/voices/hit_doc1.mp3": "assets/voices/hit_doc1.mp3",
+    "/assets/voices/hit_doc2.mp3": "assets/voices/hit_doc2.mp3",
+    "/assets/voices/hit_bonk1.mp3": "assets/voices/hit_bonk1.mp3",
+    "/assets/voices/hit_bonk2.mp3": "assets/voices/hit_bonk2.mp3",
+    "/assets/voices/hit_slip1.mp3": "assets/voices/hit_slip1.mp3",
+    "/assets/voices/hit_slip2.mp3": "assets/voices/hit_slip2.mp3",
+    "/assets/voices/hit_bench1.mp3": "assets/voices/hit_bench1.mp3",
+    "/assets/voices/hit_bench2.mp3": "assets/voices/hit_bench2.mp3",
+    "/assets/voices/hit_rocket1.mp3": "assets/voices/hit_rocket1.mp3",
+    "/assets/voices/hit_rocket2.mp3": "assets/voices/hit_rocket2.mp3",
 }
 
 ROOMS = {}  # code -> Room

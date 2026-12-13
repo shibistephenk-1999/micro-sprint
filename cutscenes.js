@@ -9,6 +9,8 @@
 const BioCutscenes = (() => {
   const ASSET_KEYS = ["egg", "hosp1", "hosp2", "road", "bike", "elder", "rip"];
   const images = {};
+  const voiceClips = {};
+  const queue = [];
 
   let overlay = null;
   let canvas = null;
@@ -18,43 +20,36 @@ const BioCutscenes = (() => {
   let enabled = true;
   let activeKind = null;
   let elapsed = 0;
-  let duration = 3.2;
+  let duration = 3.4;
   let accentColor = "#5ef2ff";
   let onDoneCb = null;
   let rafId = 0;
   let lastTs = 0;
   let spokenShot2 = false;
-  let jaVoice = null;
+  let activeAudio = null;
 
-  function pickJapaneseVoice() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
-    const voices = window.speechSynthesis.getVoices() || [];
-    jaVoice = voices.find((v) => /ja/i.test(v.lang)) || null;
-    return jaVoice;
-  }
-
-  function speakJP(text, rate = 1.12, pitch = 1.15) {
+  function playVoiceClip(key) {
     if (typeof BioAudio !== "undefined" && BioAudio.muted) return;
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    stopVoice();
+    const srcClip = voiceClips[key];
+    if (!srcClip) return;
     try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "ja-JP";
-      u.rate = rate;
-      u.pitch = pitch;
-      u.volume = 0.95;
-      const v = jaVoice || pickJapaneseVoice();
-      if (v) u.voice = v;
-      window.speechSynthesis.speak(u);
+      const a = srcClip.cloneNode();
+      a.volume = 0.96;
+      activeAudio = a;
+      const p = a.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
     } catch {}
   }
 
   function stopVoice() {
-    try {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {}
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch {}
+      activeAudio = null;
+    }
   }
 
   // Deterministic sparks/petals pool for 60 FPS sakuga overlays
@@ -72,6 +67,9 @@ const BioCutscenes = (() => {
       const img = new Image();
       img.src = `assets/cutscenes/scene_${k}.jpg`;
       images[k] = img;
+      const aud = new Audio(`assets/voices/cs_${k}.mp3`);
+      aud.preload = "auto";
+      voiceClips[k] = aud;
     }
   }
 
@@ -82,58 +80,59 @@ const BioCutscenes = (() => {
     if (!overlay || !canvas) return;
     ctx = canvas.getContext("2d");
     preload();
-    pickJapaneseVoice();
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.onvoiceschanged = pickJapaneseVoice;
-    }
-    if (skipBtn) skipBtn.onclick = finish;
-    overlay.addEventListener("click", (e) => {
-      if (e.target === skipBtn) return;
-      if (elapsed > 0.45) finish();
-    });
+    // Only the explicit Skip button skips cutscenes so clicking to fire rockets / mobile touch NEVER skips!
+    if (skipBtn) skipBtn.onclick = () => finish(false);
   }
 
   function setEnabled(v) { enabled = Boolean(v); }
   function isEnabled() { return enabled; }
   function isPlaying() { return playing; }
 
-  function play(kind, opts = {}) {
-    if (!enabled || !overlay || !ctx) {
-      if (opts.onDone) opts.onDone();
-      return;
-    }
+  function startNow(kind, opts = {}) {
     activeKind = kind;
     accentColor = opts.color || "#5ef2ff";
-    duration = opts.duration || (kind === "hospital" ? 4.2 : 3.0);
+    duration = opts.duration || (kind === "hospital" ? 5.0 : 3.2);
     onDoneCb = opts.onDone || null;
     elapsed = 0;
     lastTs = 0;
     spokenShot2 = false;
     playing = true;
     overlay.classList.remove("hidden");
-    // Speak dramatic Japanese anime voiceover for each stage cutscene!
-    const jpLines = {
-      egg: ["金の卵へ！新たな命が目覚める！", 1.15, 1.2],
-      hospital: ["おめでとうございます！元気な赤ちゃんですよ！", 1.08, 1.05],
-      road: ["左を見て！巨大トラックが来るぞ！", 1.18, 1.15],
-      bike: ["十年後！街のハイウェイを駆け抜けろ！", 1.18, 1.25],
-      elder: ["七十年後！百歳まで最後のスプリントだ！", 1.04, 0.85],
-      rip: ["百歳達成！伝説の人生、お疲れ様でした！", 1.0, 1.1]
-    };
-    if (jpLines[kind]) speakJP(jpLines[kind][0], jpLines[kind][1], jpLines[kind][2]);
+    // Play studio-recorded Neural Japanese anime voiceover MP3 (100% consistent Japanese on all devices!)
+    const voiceKey = kind === "hospital" ? "hosp1" : kind;
+    playVoiceClip(voiceKey);
     cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(tick);
   }
 
-  function finish() {
+  function play(kind, opts = {}) {
+    if (!enabled || !overlay || !ctx) {
+      if (opts.onDone) opts.onDone();
+      return;
+    }
+    // Queue gracefully instead of cutting off an already-running cutscene!
+    if (playing) {
+      queue.push({ kind, opts });
+      return;
+    }
+    startNow(kind, opts);
+  }
+
+  function finish(clearAll = false) {
+    if (clearAll) queue.length = 0;
     if (!playing) return;
     playing = false;
     stopVoice();
     cancelAnimationFrame(rafId);
-    if (overlay) overlay.classList.add("hidden");
     const cb = onDoneCb;
     onDoneCb = null;
     if (cb) cb();
+    if (!clearAll && queue.length > 0) {
+      const next = queue.shift();
+      startNow(next.kind, next.opts);
+      return;
+    }
+    if (overlay) overlay.classList.add("hidden");
   }
 
   function tick(ts) {
@@ -323,7 +322,7 @@ const BioCutscenes = (() => {
         // SMASH CUT -> SHOT 2: Fierce crying anime baby LEAPS out of Mother's hands toward the Exit Door!
         if (!spokenShot2) {
           spokenShot2 = true;
-          speakJP("待って！赤ちゃんが逃げた！捕まえろー！", 1.28, 1.32);
+          playVoiceClip("hosp2");
         }
         const p = (t - 0.48) / 0.52;
         const flash = Math.max(0, 1 - p * 6.5);

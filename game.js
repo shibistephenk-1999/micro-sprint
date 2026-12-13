@@ -433,18 +433,22 @@
       if (onDone) onDone();
       return;
     }
-    const dur = isMultiplayer ? mpDur : soloDur;
+    // Use the FULL smooth anime cutscene duration in BOTH Solo and Multiplayer (never rushed!)
+    const dur = Math.max(soloDur || 3.2, mpDur || 3.2);
     if (!isMultiplayer) {
       cutscenePause = true;
     } else if (player) {
-      // Protect racer with temporary shield during multiplayer cutscene!
-      player.shieldTimer = Math.max(player.shieldTimer, dur + 1.2);
+      // Safely hold local racer shielded at the checkpoint while watching so you never drive into cars/skip!
+      player.shieldTimer = Math.max(player.shieldTimer, dur + 2.0);
     }
     BioCutscenes.play(kind, {
       color: myColor,
       duration: dur,
       onDone: () => {
         cutscenePause = false;
+        if (isMultiplayer && player) {
+          player.shieldTimer = Math.max(player.shieldTimer, 1.8);
+        }
         if (onDone) onDone();
       }
     });
@@ -461,17 +465,17 @@
     useGadget,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); },
     onBabyMorph: (sw) => {
-      if (sw.isPlayer) playStageCutscene("egg", 2.6, 1.8);
+      if (sw.isPlayer) playStageCutscene("egg", 3.2, 3.2);
     },
     onEnterHospital: (sw) => {
       if (sw.isPlayer) {
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
         // Dramatic delivery scream + 2-Shot Shonen Anime Doctor-to-Mom & Baby Escape Cutscene!
         BioAudio.birthScream();
-        setTimeout(() => BioAudio.babyCry(true), 1900);
-        babyCryCooldown = 4.6;
+        setTimeout(() => BioAudio.babyCry(true), 2300);
+        babyCryCooldown = 5.4;
         shakeMag = Math.max(shakeMag, 11);
-        playStageCutscene("hospital", 4.4, 3.2, () => {
+        playStageCutscene("hospital", 5.0, 5.0, () => {
           babyCryCooldown = 0.5;
           showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 4000);
         });
@@ -481,7 +485,7 @@
       if (sw.isPlayer) {
         BioAudio.honk();
         shakeMag = Math.max(shakeMag, 7);
-        playStageCutscene("road", 2.8, 1.9, () => {
+        playStageCutscene("road", 3.2, 3.2, () => {
           showHospitalBanner("🚗 WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4600);
         });
       }
@@ -505,7 +509,7 @@
       if (sw.isPlayer) {
         BioAudio.levelUp();
         shakeMag = Math.max(shakeMag, 8);
-        playStageCutscene("bike", 3.0, 2.1, () => {
+        playStageCutscene("bike", 3.3, 3.3, () => {
           showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC! 🏁", 4400);
         });
       }
@@ -513,7 +517,7 @@
     onGrowOld: (sw) => {
       if (sw.isPlayer) {
         BioAudio.levelUp();
-        playStageCutscene("elder", 3.0, 2.1, () => {
+        playStageCutscene("elder", 3.5, 3.5, () => {
           showHospitalBanner("👴 AGE 80+ GOLDEN YEARS! WALK TO THE PEARLY GATES AT AGE 100! ☁️", 4400);
         });
       }
@@ -549,7 +553,7 @@
     elapsed = 0;
     shakeMag = 0;
     cutscenePause = false;
-    if (typeof BioCutscenes !== "undefined") BioCutscenes.finish();
+    if (typeof BioCutscenes !== "undefined") BioCutscenes.finish(true);
     babyCryCooldown = startStage === "hospital" ? 0.65 : 1.65;
     countdownTotal = 10.0;
     countdownLeft = countdownTotal;
@@ -840,7 +844,7 @@
     ui.endStats.textContent = `Lived to Age 100 · Placed ${ordinal(myRank)} of ${swimmers.length} · Time: ${player.finishTime.toFixed(2)}s`;
     renderLeaderboard(rows);
     refreshSpectateButton();
-    playStageCutscene("rip", 2.4, 2.0, () => ui.end.classList.remove("hidden"));
+    playStageCutscene("rip", 3.6, 3.6, () => ui.end.classList.remove("hidden"));
   }
 
   function update(dt) {
@@ -880,7 +884,7 @@
           BioAudio.birthScream();
           setTimeout(() => BioAudio.babyCry(true), 1900);
           babyCryCooldown = 4.6;
-          playStageCutscene("hospital", 4.4, 3.2, () => {
+          playStageCutscene("hospital", 5.0, 5.0, () => {
             babyCryCooldown = 0.5;
             showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 3800);
           });
@@ -972,8 +976,14 @@
 
     let firstFinisher = null;
     let playerJustFinished = false;
+    const mpCutsceneHold = isMultiplayer && typeof BioCutscenes !== "undefined" && BioCutscenes.isPlaying();
     for (const s of swimmers) {
       if (isPostFinish && (s.isPlayer || s.finished)) continue;
+      if (mpCutsceneHold && s.isPlayer) {
+        // Safely hold the local racer in place during their multiplayer cutscene so they don't drive blindly into cars or skip checkpoints!
+        s.prevX = s.x; s.prevY = s.y; s.vx = 0; s.vy = 0;
+        continue;
+      }
       const inp = s.isPlayer ? getPlayerInput() : null;
       if (s.isPlayer && inp.boost && s.stamina > 12 && boostSoundCooldown <= 0) {
         BioAudio.boost();

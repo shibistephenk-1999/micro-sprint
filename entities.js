@@ -190,62 +190,66 @@ const BioAudio = {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   },
   _lastQuipAt: 0,
-  // Funny authentic Shonen Anime Japanese spoken & subtitle reactions on hazard/car hits!
+  _hitAudio: null,
+  _hitClips: {},
+  _playHitClip(clipName) {
+    if (this.muted) return;
+    if (!this._hitClips[clipName]) {
+      const base = new Audio(`assets/voices/${clipName}.mp3`);
+      base.preload = "auto";
+      this._hitClips[clipName] = base;
+    }
+    try {
+      if (this._hitAudio) {
+        this._hitAudio.pause();
+        this._hitAudio.currentTime = 0;
+      }
+      const a = this._hitClips[clipName].cloneNode();
+      a.volume = 0.96;
+      this._hitAudio = a;
+      const p = a.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+  },
+  // Funny authentic Neural Japanese Anime voice & subtitle reactions on hazard/car hits!
   animeHitQuip(kind = "bonk") {
     const bank = {
       truck: [
-        ["うわあああ！トラックくんだー！異世界転生はやめてー！", "💥 「トラックくんだー！」 — TRUCK-KUN!! NO ISEKAI!!"],
-        ["ぎゃあああ！またトラックかよ！", "💥 「またトラックかよ！」 — TRUCK-KUN AGAIN?!"],
-        ["ぶっとばされたー！やられたー！", "💥 「やられたー！」 — BLASTED AWAY!!"]
+        ["hit_truck1", "💥 「トラックくんだー！」 — TRUCK-KUN!! NO ISEKAI!!"],
+        ["hit_truck2", "💥 「またトラックかよ！」 — TRUCK-KUN AGAIN?!"]
       ],
       car: [
-        ["なんでやねん！前を見て運転しろー！", "💥 「なんでやねん！」 — WATCH THE ROAD!!"],
-        ["うわあああ！ひかれたー！", "💥 「うわあああ！ひかれたー！」 — UWAAAH!! RAN OVER!!"],
-        ["ちょっと待って！ブレーキ踏んでよー！", "💥 「ブレーキ踏んでよー！」 — HIT THE BRAKES!!"]
+        ["hit_car1", "💥 「なんでやねん！」 — WATCH THE ROAD!!"],
+        ["hit_car2", "💥 「ブレーキ踏んでよー！」 — UWAAAH!! HIT THE BRAKES!!"]
       ],
       doctor: [
-        ["やめてー！病院に帰りたくないー！", "💥 「やめてー！」 — NO!! NOT BACK TO THE CRIB!!"],
-        ["ばかな！お医者さんが速すぎる！", "💥 「ばかな！速すぎる！」 — IMPOSSIBLE!! TOO FAST!!"],
-        ["捕まるー！逃げろー！", "💥 「捕まるー！逃げろー！」 — CAUGHT!! RUN AWAY!!"]
+        ["hit_doc1", "💥 「やめてー！」 — NO!! NOT BACK TO THE CRIB!!"],
+        ["hit_doc2", "💥 「ばかな！速すぎる！」 — IMPOSSIBLE!! TOO FAST!!"]
       ],
       bonk: [
-        ["いててて！何するんだよー！", "💥 「いててて！」 — ITETETE!! OUCH!!"],
-        ["ぐわあああ！ふっ飛ばされた！", "💥 「ぐわあああ！」 — GUWAAAH!! SENT FLYING!!"],
-        ["ちくしょう！邪魔するなー！", "💥 「ちくしょう！」 — DARN IT!! OUTTA MY WAY!!"]
+        ["hit_bonk1", "💥 「いててて！」 — ITETETE!! OUCH!!"],
+        ["hit_bonk2", "💥 「ぐわあああ！」 — GUWAAAH!! SENT FLYING!!"]
       ],
       slip: [
-        ["うわっ！ヌルヌルして滑るー！", "💥 「ヌルヌルだー！」 — EW!! SO SLIPPERY!!"],
-        ["きゃああ！すべったー！", "💥 「すべったー！」 — WHOA!! SLIPPED!!"],
-        ["くそっ！ねばねばだー！", "💥 「くそっ！ねばねば！」 — KUSO!! STICKY SLIME!!"]
+        ["hit_slip1", "💥 「ヌルヌルだー！」 — EW!! SO SLIPPERY!!"],
+        ["hit_slip2", "💥 「くそっ！ねばねば！」 — KUSO!! STICKY SLIME!!"]
       ],
       bench: [
-        ["いててて！わしの腰がー！", "💥 「わしの腰がー！」 — OW!! MY OLD BACK!!"],
-        ["もう歳じゃ…ベンチにぶつかったぞい！", "💥 「もう歳じゃ…」 — TOO OLD FOR THIS BENCH!!"]
+        ["hit_bench1", "💥 「わしの腰がー！」 — OW!! MY OLD BACK!!"],
+        ["hit_bench2", "💥 「もう歳じゃ…」 — TOO OLD FOR THIS BENCH!!"]
       ],
       rocket: [
-        ["なっ…なにぃ！？ロケットだと！？", "💥 「なっ…なにぃ！？」 — N-NANI?! A ROCKET?!"],
-        ["卑怯だぞー！誰だ撃ったのは！", "💥 「卑怯だぞー！」 — SO UNFAIR!! WHO SHOT ME?!"],
-        ["うそだろ！？目が回るー！", "💥 「うそだろ！？」 — NO WAY!! SO DIZZY!!"]
+        ["hit_rocket1", "💥 「なっ…なにぃ！？」 — N-NANI?! A ROCKET?!"],
+        ["hit_rocket2", "💥 「卑怯だぞー！」 — SO UNFAIR!! WHO SHOT ME?!"]
       ]
     };
     const pool = bank[kind] || bank.bonk;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     const now = performance.now();
     const cutsceneOn = typeof BioCutscenes !== "undefined" && BioCutscenes.isPlaying && BioCutscenes.isPlaying();
-    if (!this.muted && !cutsceneOn && now - this._lastQuipAt > 1350 && typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (!this.muted && !cutsceneOn && now - this._lastQuipAt > 1450) {
       this._lastQuipAt = now;
-      try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(pick[0]);
-        u.lang = "ja-JP";
-        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const jaVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("ja"));
-        if (jaVoice) u.voice = jaVoice;
-        u.rate = kind === "bench" ? 0.96 : 1.2;
-        u.pitch = kind === "bench" ? 0.8 : (kind === "doctor" || kind === "truck" ? 1.32 : 1.18);
-        u.volume = 0.95;
-        window.speechSynthesis.speak(u);
-      } catch {}
+      this._playHitClip(pick[0]);
     }
     return pick[1];
   }
