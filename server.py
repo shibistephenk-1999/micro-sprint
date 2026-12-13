@@ -28,7 +28,7 @@ SEC_HEADERS = (
     "X-Content-Type-Options: nosniff\r\n"
     "X-Frame-Options: DENY\r\n"
     "Referrer-Policy: no-referrer\r\n"
-    "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;\r\n"
+    "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;\r\n"
 )
 ALLOWED_FILES = {
     "/": "index.html",
@@ -38,6 +38,8 @@ ALLOWED_FILES = {
     "/entities.js": "entities.js",
     "/net.js": "net.js",
     "/game.js": "game.js",
+    "/assets/meme1.jpg": "assets/meme1.jpg",
+    "/assets/meme2.jpg": "assets/meme2.jpg",
 }
 
 ROOMS = {}  # code -> Room
