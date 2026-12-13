@@ -80,6 +80,8 @@
     time: document.getElementById("hud-time"),
     fpsBtn: document.getElementById("btn-fps-cap"),
     net: document.getElementById("hud-net"),
+    hudUsers: document.getElementById("hud-users"),
+    menuUsers: document.getElementById("menu-users"),
     rocketPill: document.getElementById("hud-rocket"),
     stamina: document.getElementById("stamina-p1"),
     boostHud: document.getElementById("boost-hud"),
@@ -471,6 +473,7 @@
 
   function startMatch({ multiplayer, seed, trackLength, aiFill, roster, startStage = "full" }) {
     isMultiplayer = multiplayer;
+    MicroNet.send({ t: "activity", playing: true });
     if (!multiplayer) lastSoloStage = startStage;
     track = generateTrack(seed, trackLength || 16500, H);
     const start3D = startStage === "hospital" || startStage === "bike";
@@ -737,6 +740,7 @@
 
   function finishLocalRace(winnerSwimmer) {
     state = "ended";
+    MicroNet.send({ t: "activity", playing: false });
     ui.specBar.classList.add("hidden");
     burst(track.finishX, player ? player.y : H / 2, "#ffd166", 45);
     burst(track.finishX, player ? player.y : H / 2, "#7dd3fc", 30);
@@ -1583,8 +1587,21 @@
     }
   });
 
-  MicroNet.on("welcome", () => {
+  function updateLiveUsersUI(msg) {
+    const on = Math.max(1, Number(msg.online) || 1);
+    const pl = Math.max(0, Number(msg.playing) || 0);
+    const rm = Math.max(0, Number(msg.rooms) || 0);
+    const txt = pl > 0 ? `🟢 ${on} Online · ${pl} Playing` : `🟢 ${on} Online`;
+    const tip = `${on} connected browser(s) · ${pl} actively racing · ${rm} active room(s)`;
+    if (ui.hudUsers) { ui.hudUsers.textContent = txt; ui.hudUsers.title = tip; }
+    if (ui.menuUsers) { ui.menuUsers.textContent = txt; ui.menuUsers.title = tip; }
+  }
+  MicroNet.on("stats", updateLiveUsersUI);
+
+  MicroNet.on("welcome", (msg) => {
+    updateLiveUsersUI(msg);
     syncProfile();
+    MicroNet.send({ t: "activity", playing: state === "playing" || state === "countdown" });
     if (pendingRoomFromUrl) {
       const code = pendingRoomFromUrl.toUpperCase();
       pendingRoomFromUrl = null;
@@ -2103,6 +2120,7 @@
   };
   document.getElementById("btn-menu").onclick = () => {
     if (isMultiplayer) MicroNet.send({ t: "leave" });
+    MicroNet.send({ t: "activity", playing: false });
     state = "menu";
     if (typeof Hospital3D !== "undefined") Hospital3D.setActive(false);
     ui.specBar.classList.add("hidden");

@@ -195,6 +195,7 @@ class Client:
         self.color = "#5ef2ff"
         self.hat = "none"
         self.room = None
+        self.playing = False
         self.state = None
         self.finished = False
         self.finish_time = None
@@ -288,6 +289,7 @@ class Room:
         self.clients[client.id] = client
         client.room = self
         await self.broadcast_lobby()
+        await broadcast_global_stats()
         return True
 
     async def remove_client(self, cid: str):
@@ -308,6 +310,7 @@ class Room:
             await self.broadcast({"t": "over", "results": self.build_leaderboard()})
         else:
             await self.broadcast_lobby()
+        await broadcast_global_stats()
 
     def build_leaderboard(self):
         ordered = sorted(self.results, key=lambda r: r["time"])
@@ -358,6 +361,7 @@ class Room:
             "countdown": 10.0,
             "players": self.roster(),
         })
+        await broadcast_global_stats()
         if self.broadcast_task and not self.broadcast_task.done():
             self.broadcast_task.cancel()
         self.broadcast_task = asyncio.create_task(self._state_loop())
@@ -421,6 +425,35 @@ class Room:
         if self.broadcast_task:
             self.broadcast_task.cancel()
         await self.broadcast_lobby()
+        await broadcast_global_stats()
+
+
+def get_live_stats():
+    playing = sum(1 for c in CLIENTS.values() if not c.closed and (c.playing or (c.room and c.room.phase == "racing")))
+    return {
+        "t": "stats",
+        "online": len(CLIENTS),
+        "playing": playing,
+        "rooms": len(ROOMS),
+    }
+
+
+async def broadcast_global_stats():
+    payload = get_live_stats()
+    frame = encode_ws_frame(json.dumps(payload, separators=(",", ":")))
+    for c in list(CLIENTS.values()):
+        if c.closed:
+            continue
+        try:
+            c.writer.write(frame)
+        except Exception:
+            c.closed = True
+    for c in list(CLIENTS.values()):
+        if not c.closed:
+            try:
+                await c.writer.drain()
+            except Exception:
+                c.closed = True
 
 
 async def handle_ws_message(client: Client, msg: dict):
@@ -436,6 +469,13 @@ async def handle_ws_message(client: Client, msg: dict):
     t = msg.get("t")
     if t == "ping":
         await client.send({"t": "pong", "c": msg.get("c", 0)})
+        return
+
+    if t == "activity":
+        new_playing = bool(msg.get("playing", False))
+        if client.playing != new_playing:
+            client.playing = new_playing
+            await broadcast_global_stats()
         return
 
     if t == "profile":
@@ -649,7 +689,9 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
         cid = "p_" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         client = Client(cid, writer)
         CLIENTS[cid] = client
-        await client.send({"t": "welcome", "id": cid, "online": len(CLIENTS)})
+        st = get_live_stats()
+        await client.send({"t": "welcome", "id": cid, "online": st["online"], "playing": st["playing"], "rooms": st["rooms"]})
+        await broadcast_global_stats()
 
         try:
             while not client.closed:
@@ -673,6 +715,7 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
             CLIENTS.pop(cid, None)
             if client.room:
                 await client.room.remove_client(cid)
+            await broadcast_global_stats()
             try:
                 writer.close()
             except Exception:
@@ -681,11 +724,13 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
 
     # Health check endpoint for cloud hosts (Render/Railway/Fly)
     if path == "/health":
+        st = get_live_stats()
         body = json.dumps({
             "ok": True,
             "live": GAME_LIVE,
-            "online": len(CLIENTS),
-            "rooms": len(ROOMS),
+            "online": st["online"],
+            "playing": st["playing"],
+            "rooms": st["rooms"],
             "adminConfigured": bool(ADMIN_KEY),
         }).encode("utf-8")
         resp = (

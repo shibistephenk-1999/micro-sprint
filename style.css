@@ -47,6 +47,18 @@ html, body {
 }
 .net-pill.online { background: rgba(56, 239, 125, 0.16); border-color: rgba(56, 239, 125, 0.5); color: #7dffb0; }
 .net-pill.offline { background: rgba(255, 180, 90, 0.14); border-color: rgba(255, 180, 90, 0.35); color: #ffcf8b; }
+.live-users-pill, .live-users-badge {
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.52);
+  color: #bbf7d0;
+  font-weight: 800;
+}
+.live-users-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 .rocket-pill {
   background: rgba(255, 94, 58, 0.25);
   border-color: #ff6b4a;
