@@ -48,6 +48,8 @@
     rocketPill: document.getElementById("hud-rocket"),
     stamina: document.getElementById("stamina-p1"),
     countdown: document.getElementById("countdown-banner"),
+    briefingCard: document.getElementById("briefing-card"),
+    bigCount: document.getElementById("big-count"),
     countdownNum: document.getElementById("countdown-num"),
     countdownUnit: document.getElementById("countdown-unit"),
     countdownBar: document.getElementById("countdown-bar"),
@@ -115,6 +117,7 @@
   let countdownLeft = 0;
   let countdownTotal = 10.0;
   let lastBeepInt = 11;
+  let goHideTimer = null;
   let shakeMag = 0;
   let lastTs = 0;
   let lastRenderTs = 0;
@@ -240,7 +243,8 @@
     countdownLeft = countdownTotal;
     lastBeepInt = 11;
 
-    const myId = MicroNet.getId() || "local";
+    // Fix: Solo mode MUST always match "local" even when connected to the multiplayer server!
+    const myId = multiplayer ? (MicroNet.getId() || "local") : "local";
     const humanList = multiplayer
       ? roster
       : [{ id: "local", name: playerName(), color: myColor }];
@@ -276,16 +280,19 @@
       }));
     }
 
+    clearTimeout(goHideTimer);
     state = "countdown";
     ui.start.classList.add("hidden");
     ui.guide.classList.add("hidden");
     ui.lobby.classList.add("hidden");
     ui.end.classList.add("hidden");
-    ui.countdown.classList.remove("hidden");
+    ui.countdown.classList.remove("hidden", "final-3");
+    ui.briefingCard.classList.remove("hidden");
+    ui.bigCount.classList.add("hidden");
     ui.countdownNum.textContent = "10";
     ui.countdownUnit.textContent = "SEC";
     ui.countdownBar.style.width = "100%";
-    // Allow instant skip in Solo mode (in Multiplayer everyone stays synced for the full 10s!)
+    // Allow skip-to-3-2-1 in Solo mode (in Multiplayer everyone stays synced for the full 10s!)
     ui.btnSkipCd.classList.toggle("hidden", multiplayer);
     BioAudio.init();
   }
@@ -399,26 +406,34 @@
   function update(dt) {
     if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - 26 * dt);
 
-    // 10-second Pre-Race Briefing Countdown before launch
+    // 10-second Pre-Race Briefing Countdown -> automatically switches to clear 3-2-1-GO over live track!
     if (state === "countdown") {
       countdownLeft -= dt;
       const pct = Math.max(0, Math.min(100, (countdownLeft / countdownTotal) * 100));
       ui.countdownBar.style.width = `${pct.toFixed(1)}%`;
       const ceilVal = Math.ceil(countdownLeft);
+      if (ceilVal <= 3 && ceilVal >= 1) {
+        ui.briefingCard.classList.add("hidden");
+        ui.bigCount.classList.remove("hidden");
+        ui.countdown.classList.add("final-3");
+      }
       if (ceilVal < lastBeepInt && ceilVal >= 1) {
         lastBeepInt = ceilVal;
         ui.countdownNum.textContent = String(ceilVal);
+        ui.bigCount.textContent = String(ceilVal);
         if (ceilVal <= 3) BioAudio.beep(false);
       }
       if (countdownLeft <= 0) {
         state = "playing";
-        ui.countdownNum.textContent = "GO!";
-        ui.countdownUnit.textContent = "RACE";
+        ui.briefingCard.classList.add("hidden");
+        ui.bigCount.classList.remove("hidden");
+        ui.countdown.classList.add("final-3");
+        ui.bigCount.textContent = "GO!";
         ui.countdownBar.style.width = "0%";
         BioAudio.beep(true);
-        setTimeout(() => {
+        goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
-        }, 420);
+        }, 480);
       }
       return;
     }
@@ -1038,8 +1053,17 @@
     startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
   };
   ui.btnSkipCd.onclick = () => {
+    ui.btnSkipCd.blur();
     if (!isMultiplayer && state === "countdown") {
-      countdownLeft = 0.01;
+      // Collapse briefing and continue cleanly through 3 -> 2 -> 1 -> GO!
+      if (countdownLeft > 3.0) {
+        countdownLeft = 3.0;
+        lastBeepInt = 4;
+      }
+      ui.briefingCard.classList.add("hidden");
+      ui.bigCount.classList.remove("hidden");
+      ui.countdown.classList.add("final-3");
+      ui.bigCount.textContent = String(Math.max(1, Math.ceil(countdownLeft)));
     }
   };
   document.getElementById("btn-menu-guide").onclick = () => openGuide(false);
