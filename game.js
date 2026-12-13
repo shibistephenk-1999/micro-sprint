@@ -47,7 +47,9 @@
     net: document.getElementById("hud-net"),
     stamina: document.getElementById("stamina-p1"),
     countdown: document.getElementById("countdown-banner"),
+    countdownNum: document.getElementById("countdown-num"),
     start: document.getElementById("overlay-start"),
+    guide: document.getElementById("overlay-guide"),
     lobby: document.getElementById("overlay-lobby"),
     end: document.getElementById("overlay-end"),
     name: document.getElementById("input-name"),
@@ -218,10 +220,11 @@
 
     state = "countdown";
     ui.start.classList.add("hidden");
+    ui.guide.classList.add("hidden");
     ui.lobby.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.countdown.classList.remove("hidden");
-    ui.countdown.textContent = "3";
+    ui.countdownNum.textContent = "3";
     BioAudio.init();
   }
 
@@ -340,12 +343,12 @@
       const ceilVal = Math.ceil(countdownLeft);
       if (ceilVal < lastBeepInt && ceilVal >= 1) {
         lastBeepInt = ceilVal;
-        ui.countdown.textContent = String(ceilVal);
+        ui.countdownNum.textContent = String(ceilVal);
         BioAudio.beep(false);
       }
       if (countdownLeft <= 0) {
         state = "playing";
-        ui.countdown.textContent = "GO!";
+        ui.countdownNum.textContent = "GO!";
         BioAudio.beep(true);
         setTimeout(() => ui.countdown.classList.add("hidden"), 550);
       }
@@ -805,9 +808,37 @@
   });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
 
+  let pendingSoloAfterGuide = false;
+  let seenGuide = false;
+  try { seenGuide = localStorage.getItem("micro_sprint_guide_seen") === "1"; } catch {}
+
+  function openGuide(startSoloOnClose = false) {
+    pendingSoloAfterGuide = startSoloOnClose;
+    ui.guide.classList.remove("hidden");
+  }
+  function closeGuide() {
+    seenGuide = true;
+    try { localStorage.setItem("micro_sprint_guide_seen", "1"); } catch {}
+    ui.guide.classList.add("hidden");
+    if (pendingSoloAfterGuide) {
+      pendingSoloAfterGuide = false;
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    }
+  }
+
   document.getElementById("btn-solo").onclick = () => {
-    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    if (!seenGuide) {
+      openGuide(true);
+    } else {
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    }
   };
+  document.getElementById("btn-menu-guide").onclick = () => openGuide(false);
+  document.getElementById("btn-guide").onclick = () => {
+    if (ui.guide.classList.contains("hidden")) openGuide(false);
+    else closeGuide();
+  };
+  document.getElementById("btn-guide-go").onclick = closeGuide;
   ui.btnCreate.onclick = () => {
     syncProfile();
     MicroNet.send({ t: "create", public: false, password: ui.inputPass.value.trim() });

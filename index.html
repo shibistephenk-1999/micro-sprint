@@ -27,6 +27,7 @@
           <span class="stamina-lbl">ATP</span>
           <div class="stamina-bar"><div id="stamina-p1"></div></div>
         </div>
+        <button class="btn-sm" id="btn-guide" type="button" title="Controls & How to Play">? Guide</button>
         <button class="btn-sm" id="btn-full" type="button" title="Toggle Fullscreen (F)">⛶ F</button>
         <button class="btn-sm" id="btn-restart" type="button" title="Restart / Back to Lobby (R)">↻ R</button>
         <button class="btn-sm" id="btn-mute" type="button" title="Toggle Sound (M)">🔊 M</button>
@@ -36,8 +37,26 @@
     <main class="stage">
       <canvas id="canvas" width="960" height="540"></canvas>
 
-      <!-- Big 3-2-1-GO Countdown Banner -->
-      <div class="countdown hidden" id="countdown-banner">3</div>
+      <!-- Big 3-2-1-GO Countdown + Pre-Race Quick Controls Briefing -->
+      <div class="countdown hidden" id="countdown-banner">
+        <div class="countdown-num" id="countdown-num">3</div>
+        <div class="pre-race-strip">
+          <div class="strip-col">
+            <span class="strip-hdr">CONTROLS</span>
+            <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Steer · <kbd>Space</kbd> / <kbd>Shift</kbd> Tail Boost</span>
+          </div>
+          <div class="strip-sep"></div>
+          <div class="strip-col">
+            <span class="strip-hdr c-cyan">GRAB &amp; RIDE</span>
+            <span><b class="c-cyan">» Rings</b> · <b class="c-gold">+ ATP</b> · <b class="c-green">S Shield</b> · <b class="c-pink">⚡ Turbo</b></span>
+          </div>
+          <div class="strip-sep"></div>
+          <div class="strip-col">
+            <span class="strip-hdr c-warn">AVOID</span>
+            <span><b class="c-lime">● Green Mucus</b> (slows) · <b class="c-warn">✸ Pink WBCs</b> (knockback)</span>
+          </div>
+        </div>
+      </div>
 
       <!-- Main Menu Overlay -->
       <div class="overlay" id="overlay-start">
@@ -85,6 +104,58 @@
               Single Player vs 5 AI
               <small>Practice solo anytime · WASD / Arrow Keys · Space or Shift to Boost</small>
             </button>
+            <button class="btn-guide-open" id="btn-menu-guide" type="button">
+              📖 How to Play — Controls, Power-Ups &amp; Hazards
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Static Visual How-to-Play / Pre-Race Instructions Page -->
+      <div class="overlay hidden" id="overlay-guide">
+        <div class="card guide-card">
+          <h1>How to Play Micro Sprint</h1>
+          <p class="sub">Race to the glowing <b>Egg 🥚</b> first! Here is everything you need to know before the countdown hits GO.</p>
+
+          <div class="guide-grid">
+            <section class="guide-box">
+              <h3>🎮 Controls</h3>
+              <ul>
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> — Steer smoothly in all directions</li>
+                <li><kbd>Space</kbd> or <kbd>Shift</kbd> — <b>Tail Boost</b> (uses golden ATP bar)</li>
+                <li><kbd>F</kbd> — Fullscreen · <kbd>M</kbd> — Mute · <kbd>R</kbd> — Restart</li>
+              </ul>
+            </section>
+
+            <section class="guide-box grab-box">
+              <h3>✨ What to Grab &amp; Ride</h3>
+              <ul>
+                <li><b class="c-cyan">» Slipstream Rings &amp; Current Tunnels</b> — Instant speed surge</li>
+                <li><b class="c-gold">+ ATP Orbs</b> — Refills your Tail Boost energy</li>
+                <li><b class="c-green">S Enzyme Shield</b> — Blocks 1 WBC hit &amp; glides through mucus</li>
+                <li><b class="c-pink">⚡ Turbo Surge</b> — Super speed + phase right through hazards</li>
+              </ul>
+            </section>
+
+            <section class="guide-box avoid-box">
+              <h3>⚠️ What to Avoid</h3>
+              <ul>
+                <li><b class="c-lime">● Green Mucus Pockets</b> — Sticky gel that slows you down</li>
+                <li><b class="c-warn">✸ Spiky Pink White Blood Cells</b> — Patrolling immune cells that knock you backward!</li>
+              </ul>
+            </section>
+
+            <section class="guide-box tip-box">
+              <h3>🏆 Winning Tips</h3>
+              <ul>
+                <li><b>Draft behind rivals:</b> Swim closely behind another racer for a free +12% slipstream speed bonus!</li>
+                <li><b>Private Rooms:</b> Enter your name + password, create a room, and share the Invite Link.</li>
+              </ul>
+            </section>
+          </div>
+
+          <div class="mode-row">
+            <button class="btn-primary" id="btn-guide-go" type="button">Got It — Let's Race!</button>
           </div>
         </div>
       </div>
