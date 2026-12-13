@@ -493,8 +493,7 @@
     return {
       x: (moveRight ? 1 : 0) - (moveLeft ? 1 : 0),
       y: (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0),
-      // Holding D or Right Arrow doubles as Tail Boost! (Space / Shift also still work)
-      boost: moveRight || keys.has("Space") || keys.has("ShiftLeft") || keys.has("ShiftRight")
+      boost: keys.has("ShiftLeft") || keys.has("ShiftRight")
     };
   }
 
