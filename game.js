@@ -80,6 +80,11 @@
     boostHud: document.getElementById("boost-hud"),
     boostHudFill: document.getElementById("boost-hud-fill"),
     boostPct: document.getElementById("boost-pct"),
+    touchHud: document.getElementById("touch-hud"),
+    joyBase: document.getElementById("joy-base"),
+    joyKnob: document.getElementById("joy-knob"),
+    tBoost: document.getElementById("t-boost"),
+    tFire: document.getElementById("t-fire"),
     chaosBanner: document.getElementById("chaos-banner"),
     emoteBar: document.getElementById("emote-bar"),
     hatPicker: document.getElementById("hat-picker"),
@@ -159,6 +164,8 @@
   });
 
   const keys = new Set();
+  const touchInput = { x: 0, y: 0, boost: false, joyId: null };
+  let isTouchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0) || window.matchMedia("(pointer: coarse)").matches;
   let isMultiplayer = false;
   let currentRoom = null;
   let state = "menu"; // menu | lobby | countdown | playing | ended | spectating
@@ -415,6 +422,8 @@
     ui.chaosBanner.classList.add("hidden");
     ui.emoteBar.classList.add("hidden");
     ui.boostHud.classList.add("hidden");
+    ui.touchHud.classList.add("hidden");
+    touchInput.x = 0; touchInput.y = 0; touchInput.boost = false; touchInput.joyId = null;
     serverResults = [];
     allFinished = false;
     spectateTarget = null;
@@ -489,10 +498,12 @@
   function getPlayerInput() {
     const moveRight = keys.has("KeyD") || keys.has("ArrowRight");
     const moveLeft = keys.has("KeyA") || keys.has("ArrowLeft");
+    const kbX = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+    const kbY = (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
     return {
-      x: (moveRight ? 1 : 0) - (moveLeft ? 1 : 0),
-      y: (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0),
-      boost: keys.has("ShiftLeft") || keys.has("ShiftRight")
+      x: kbX !== 0 ? kbX : touchInput.x,
+      y: kbY !== 0 ? kbY : touchInput.y,
+      boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || touchInput.boost
     };
   }
 
@@ -699,6 +710,7 @@
         ui.countdownBar.style.width = "0%";
         ui.emoteBar.classList.remove("hidden");
         ui.boostHud.classList.remove("hidden");
+        if (isTouchDevice) ui.touchHud.classList.remove("hidden");
         BioAudio.beep(true);
         goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
@@ -789,6 +801,7 @@
           playerJustFinished = true;
           ui.emoteBar.classList.add("hidden");
           ui.boostHud.classList.add("hidden");
+          ui.touchHud.classList.add("hidden");
           if (isMultiplayer) {
             MicroNet.send({ t: "done", time: elapsed, stats: s.stats });
           }
@@ -988,8 +1001,12 @@
         const extra = player.items.length > 1 ? ` +1` : "";
         ui.rocketPill.textContent = `${GADGET_LABELS[nextKind] || "🚀"}${extra} [Click/Space/R]`;
         ui.rocketPill.classList.remove("hidden");
+        const iconMap = { rocket: "🚀", mine: "🟢", yoink: "🧲", dizzy: "🌀" };
+        ui.tFire.firstChild.textContent = iconMap[nextKind] || "🚀";
+        ui.tFire.classList.remove("hidden");
       } else {
         ui.rocketPill.classList.add("hidden");
+        ui.tFire.classList.add("hidden");
       }
       drawRadar();
     }
@@ -1574,6 +1591,62 @@
     if (isMultiplayer) MicroNet.send({ t: "emote", idx });
   }
 
+  // ---- Multi-Touch Mobile Joystick & Action Buttons ----
+  function updateJoyFromTouch(t) {
+    const rect = ui.joyBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.42;
+    let dx = t.clientX - cx, dy = t.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+    ui.joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    touchInput.x = dx / maxR;
+    touchInput.y = dy / maxR;
+  }
+  function resetJoy() {
+    touchInput.joyId = null; touchInput.x = 0; touchInput.y = 0;
+    ui.joyKnob.style.transform = "translate(0px, 0px)";
+  }
+  window.addEventListener("touchstart", () => {
+    if (!isTouchDevice) {
+      isTouchDevice = true;
+      if (state === "playing") ui.touchHud.classList.remove("hidden");
+    }
+  }, { passive: true, once: true });
+
+  ui.joyBase.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    if (touchInput.joyId === null && e.changedTouches.length) {
+      const t = e.changedTouches[0];
+      touchInput.joyId = t.identifier;
+      updateJoyFromTouch(t);
+    }
+  }, { passive: false });
+  ui.joyBase.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchInput.joyId) updateJoyFromTouch(t);
+    }
+  }, { passive: false });
+  ui.joyBase.addEventListener("touchend", (e) => {
+    for (const t of e.changedTouches) if (t.identifier === touchInput.joyId) resetJoy();
+  });
+  ui.joyBase.addEventListener("touchcancel", resetJoy);
+
+  ui.tBoost.addEventListener("touchstart", (e) => {
+    e.preventDefault(); touchInput.boost = true; ui.tBoost.classList.add("pressed");
+  }, { passive: false });
+  ui.tBoost.addEventListener("touchend", (e) => {
+    e.preventDefault(); touchInput.boost = false; ui.tBoost.classList.remove("pressed");
+  }, { passive: false });
+  ui.tBoost.addEventListener("touchcancel", () => { touchInput.boost = false; ui.tBoost.classList.remove("pressed"); });
+
+  ui.tFire.addEventListener("touchstart", (e) => {
+    e.preventDefault(); ui.tFire.classList.add("pressed"); tryUseActiveGadget();
+  }, { passive: false });
+  ui.tFire.addEventListener("touchend", () => ui.tFire.classList.remove("pressed"));
+
   // ---- UI & Keyboard Bindings ----
   canvas.addEventListener("mousedown", (e) => {
     if (e.button === 0) tryUseActiveGadget();
@@ -1699,6 +1772,7 @@
     ui.lobby.classList.add("hidden");
     ui.emoteBar.classList.add("hidden");
     ui.boostHud.classList.add("hidden");
+    ui.touchHud.classList.add("hidden");
     ui.start.classList.remove("hidden");
   };
   document.getElementById("btn-restart").onclick = () => {

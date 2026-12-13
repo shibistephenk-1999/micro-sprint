@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Micro Sprint — Global Multiplayer Bio-Racer</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -58,6 +58,17 @@
         </div>
         <div class="boost-hud-track">
           <div class="boost-hud-fill" id="boost-hud-fill"></div>
+        </div>
+      </div>
+
+      <!-- Mobile Touch Controls (Auto-shown on phones/tablets) -->
+      <div class="touch-hud hidden" id="touch-hud">
+        <div class="joy-base" id="joy-base">
+          <div class="joy-knob" id="joy-knob"></div>
+        </div>
+        <div class="touch-right">
+          <button class="t-btn t-fire hidden" id="t-fire" type="button">🚀<small>USE</small></button>
+          <button class="t-btn t-boost" id="t-boost" type="button">⚡<small>BOOST</small></button>
         </div>
       </div>
 
