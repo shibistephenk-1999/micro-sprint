@@ -57,6 +57,8 @@ class Swimmer {
     this.color = opts.color || "rgba(195,238,255,0.72)";
     this.x = x;
     this.y = y;
+    this.prevX = x;
+    this.prevY = y;
     this.vx = 180;
     this.vy = 0;
     this.r = this.isPlayer || this.isRemote ? 9 : 7;
@@ -92,11 +94,13 @@ class Swimmer {
   }
 
   updateRemote(dt, H) {
+    this.prevX = this.x;
+    this.prevY = this.y;
     // Dead-reckoning + smooth exponential blend so 200ms global ping stays silky smooth
     const age = Math.min(0.25, (performance.now() - this.netTarget.ts) / 1000);
     const predX = this.netTarget.x + this.netTarget.vx * age;
     const predY = this.netTarget.y + this.netTarget.vy * age;
-    const blend = Math.min(1, 12 * dt);
+    const blend = 1 - Math.exp(-14 * dt);
     this.x += (predX - this.x) * blend;
     this.y += (predY - this.y) * blend;
     this.vx += (this.netTarget.vx - this.vx) * blend;
@@ -116,6 +120,8 @@ class Swimmer {
       this.updateRemote(dt, H);
       return;
     }
+    this.prevX = this.x;
+    this.prevY = this.y;
 
     let ax = 0, ay = 0, wantBoost = false;
     if (this.isPlayer) {
@@ -212,11 +218,13 @@ class Swimmer {
       (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.44) : this.baseSpeed) * mult + currentPushX;
     const targetVy = ay * (this.isPlayer ? 330 : 225) * (this.slowed ? 0.65 : 1);
 
-    // Ultra-responsive player steering (snappy 60/120Hz feel, zero sluggish drift)
-    const accelX = this.isPlayer ? 17.5 : 7.0;
-    const accelY = this.isPlayer ? 20.0 : 8.2;
-    this.vx += (targetVx - this.vx) * Math.min(1, accelX * dt);
-    this.vy += (targetVy - this.vy) * Math.min(1, accelY * dt);
+    // Frame-rate independent exponential smoothing (silky fluid at both 60 & 120 FPS!)
+    const accelX = this.isPlayer ? 12.0 : 6.5;
+    const accelY = this.isPlayer ? 15.0 : 7.5;
+    const fx = 1 - Math.exp(-accelX * dt);
+    const fy = 1 - Math.exp(-accelY * dt);
+    this.vx += (targetVx - this.vx) * fx;
+    this.vy += (targetVy - this.vy) * fy;
 
     // Slipstream Boost Rings
     for (const ring of track.rings) {
@@ -306,8 +314,10 @@ class Swimmer {
     this._recordTrail();
   }
 
-  draw(ctx, camX, viewW, tex) {
-    const sx = this.x - camX;
+  draw(ctx, camX, viewW, tex, alpha = 1) {
+    const rx = this.prevX + (this.x - this.prevX) * alpha;
+    const ry = this.prevY + (this.y - this.prevY) * alpha;
+    const sx = rx - camX;
     if (sx < -80 || sx > viewW + 80) return;
     const angle = Math.atan2(this.vy, Math.max(45, this.vx));
     const isHuman = this.isPlayer || this.isRemote;
@@ -328,7 +338,7 @@ class Swimmer {
     }
 
     ctx.save();
-    ctx.translate(sx, this.y);
+    ctx.translate(sx, ry);
     ctx.rotate(angle);
 
     // Fast 2-pass tapered flagellum tail (6x faster than 12 individual stroke calls!)

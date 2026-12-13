@@ -1,12 +1,13 @@
 (() => {
   const canvas = document.getElementById("canvas");
-  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true }) || canvas.getContext("2d");
+  // Standard GPU-accelerated VSync 2D context (avoid desynchronized:true which stutters on Windows hybrid GPUs!)
+  const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
   const radar = document.getElementById("radar");
   const rctx = radar.getContext("2d");
   const stage = canvas.parentElement;
 
   // Logical track height is fixed at 540 so multiplayer physics match across all laptop sizes;
-  // logical viewport width expands cleanly to fill ANY laptop/monitor aspect ratio edge-to-edge!
+  // internal raster height capped at 640px and GPU-upscaled cleanly by CSS to fill 100% of any screen at 60/120 FPS!
   const H = 540;
   let W = 960;
   let bgGrad = null;
@@ -15,14 +16,15 @@
     const rect = stage.getBoundingClientRect();
     const cssW = Math.max(320, rect.width || window.innerWidth);
     const cssH = Math.max(240, rect.height || (window.innerHeight - 54));
-    const dpr = Math.min(1.25, window.devicePixelRatio || 1);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    const scale = canvas.height / H;
-    W = canvas.width / scale;
+    const aspect = cssW / cssH;
+    const renderH = Math.min(640, Math.round(cssH));
+    const renderW = Math.round(renderH * aspect);
+    canvas.width = renderW;
+    canvas.height = renderH;
+    const scale = renderH / H;
+    W = renderW / scale;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // Pre-cache vertical backdrop gradient once per resize (zero per-frame allocation!)
     bgGrad = ctx.createLinearGradient(0, 0, 0, H);
     bgGrad.addColorStop(0, "#100c20");
     bgGrad.addColorStop(0.22, "#072033");
@@ -34,7 +36,6 @@
   window.addEventListener("resize", resizeCanvas);
 
   const tex = BioTextures.init();
-  const fluidPattern = ctx.createPattern(tex.fluid, "repeat");
 
   const COLORS = ["#5ef2ff", "#ffd166", "#ff6b9d", "#38ef7d", "#ff9f43", "#b980ff"];
   let myColor = COLORS[0];
@@ -42,7 +43,7 @@
   const ui = {
     rank: document.getElementById("hud-rank"),
     time: document.getElementById("hud-time"),
-    fps: document.getElementById("hud-fps"),
+    fpsBtn: document.getElementById("btn-fps-cap"),
     net: document.getElementById("hud-net"),
     stamina: document.getElementById("stamina-p1"),
     countdown: document.getElementById("countdown-banner"),
@@ -102,11 +103,17 @@
   let particles = [];
   let callouts = [];
   let camX = 0;
+  let prevCamX = 0;
   let elapsed = 0;
   let countdownLeft = 0;
   let lastBeepInt = 4;
   let shakeMag = 0;
   let lastTs = 0;
+  let lastRenderTs = 0;
+  let physicsAccum = 0;
+  const FIXED_DT = 1 / 120; // 120Hz deterministic physics simulation!
+  const FPS_CAPS = [60, 120, 0]; // 0 = Native Monitor Refresh
+  let fpsCapIndex = 0; // Default locked 60 FPS (click HUD pill to switch to 120 FPS or Auto)
   let boostSoundCooldown = 0;
   let fpsFrames = 0;
   let fpsAccum = 0;
@@ -164,6 +171,8 @@
     callouts = [];
     serverResults = [];
     camX = 0;
+    prevCamX = 0;
+    physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
     countdownLeft = 3.0;
@@ -332,10 +341,10 @@
       MicroNet.sendState(dt, player);
     }
 
-    // Dynamic look-ahead camera (smooth frame-rate independent tracking for 60/120/144Hz)
-    const lookAhead = Math.min(95, Math.max(0, (player.vx - 220) * 0.25));
-    const desiredCam = Math.max(0, Math.min(Math.max(0, track.length - W + 220), player.x - W * 0.28 + lookAhead));
-    camX += (desiredCam - camX) * (1 - Math.exp(-10 * dt));
+    // Smooth, rock-steady camera locked to player (no jerky velocity lookAhead oscillation!)
+    prevCamX = camX;
+    const desiredCam = Math.max(0, Math.min(Math.max(0, track.length - W + 220), player.x - W * 0.28));
+    camX += (desiredCam - camX) * (1 - Math.exp(-14 * dt));
 
     // Particles & callouts
     for (let i = particles.length - 1; i >= 0; i--) {
@@ -387,7 +396,8 @@
     }
   }
 
-  function draw() {
+  function draw(alpha = 1) {
+    const rCamX = prevCamX + (camX - prevCamX) * alpha;
     ctx.save();
     if (shakeMag > 0.2) {
       ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
@@ -397,18 +407,10 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Repeating cached microscopic fluid grain (parallax 0.35)
-    ctx.save();
-    const ox = -((camX * 0.35) % 256);
-    ctx.translate(ox, 0);
-    ctx.fillStyle = fluidPattern;
-    ctx.fillRect(-256, 0, W + 512, H);
-    ctx.restore();
-
-    // Soft caustic light rays (fast flat translucent quads, zero per-frame gradients!)
-    ctx.fillStyle = "rgba(110, 240, 255, 0.032)";
+    // Soft caustic light rays (4 lightweight translucent quads)
+    ctx.fillStyle = "rgba(110, 240, 255, 0.035)";
     for (let i = 0; i < 4; i++) {
-      const rx = ((i * 340 - camX * 0.22 + elapsed * 14) % (W + 320)) - 140;
+      const rx = ((i * 340 - rCamX * 0.22 + elapsed * 14) % (W + 320)) - 140;
       ctx.beginPath();
       ctx.moveTo(rx, 0);
       ctx.lineTo(rx + 85, 0);
@@ -418,113 +420,110 @@
       ctx.fill();
     }
 
-    // Parallax micro-vesicle bokeh
-    for (const b of track.bokeh) {
-      const bx = b.x - camX * b.depth;
-      if (bx < -30 || bx > W + 30) continue;
-      ctx.fillStyle = `rgba(145, 238, 255, ${b.alpha})`;
-      ctx.beginPath();
+    // Parallax micro-vesicle bokeh (batched into 1 single path!)
+    ctx.fillStyle = "rgba(145, 238, 255, 0.075)";
+    ctx.beginPath();
+    for (let i = 0; i < track.bokeh.length; i += 2) {
+      const b = track.bokeh[i];
+      const bx = b.x - rCamX * b.depth;
+      if (bx < -20 || bx > W + 20) continue;
+      ctx.moveTo(bx + b.r, b.y);
       ctx.arc(bx, b.y, b.r, 0, Math.PI * 2);
-      ctx.fill();
     }
+    ctx.fill();
 
-    // Jet-stream current tunnels (fast flat fill, zero per-frame gradient!)
-    ctx.font = "bold 16px system-ui";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    // Jet-stream current tunnels (fast vector chevrons — zero slow fillText glyph shaping!)
+    ctx.strokeStyle = "rgba(155, 250, 255, 0.45)";
+    ctx.lineWidth = 2;
     for (const cur of track.currents) {
-      const cx = cur.x - camX;
+      const cx = cur.x - rCamX;
       if (cx + cur.w < -40 || cx > W + 40) continue;
       const top = cur.y - cur.h / 2;
       ctx.fillStyle = "rgba(94, 242, 255, 0.11)";
       ctx.fillRect(cx, top, cur.w, cur.h);
-      ctx.fillStyle = "rgba(155, 250, 255, 0.42)";
       const offset = (elapsed * 140) % 44;
+      ctx.beginPath();
       for (let x = 22 + offset; x < cur.w - 22; x += 44) {
-        ctx.fillText("»", cx + x, cur.y);
+        const px = cx + x;
+        ctx.moveTo(px - 5, cur.y - 6);
+        ctx.lineTo(px + 2, cur.y);
+        ctx.lineTo(px - 5, cur.y + 6);
       }
+      ctx.stroke();
     }
 
     // Organic Mucus Bio-Gel Pockets (pre-baked high-detail sprite)
     for (const m of track.mucus) {
-      const mx = m.x - camX;
+      const mx = m.x - rCamX;
       if (mx < -90 || mx > W + 90) continue;
       const size = m.r * 2.4;
       ctx.drawImage(tex.mucus, mx - size / 2, m.y - size / 2, size, size);
     }
 
-    // Pre-baked Glowing Slipstream Rings (ZERO shadowBlur = huge FPS boost!)
+    // Pre-baked Glowing Slipstream Rings
     for (const r of track.rings) {
-      const rx = r.x - camX;
+      const rx = r.x - rCamX;
       if (rx < -45 || rx > W + 45) continue;
-      const pulse = 1 + Math.sin(elapsed * 6 + r.x * 0.01) * 0.06;
-      const rw = 56 * pulse, rh = 84 * pulse;
-      ctx.drawImage(tex.ring, rx - rw / 2, r.y - rh / 2, rw, rh);
+      ctx.drawImage(tex.ring, rx - 28, r.y - 42, 56, 84);
     }
 
     // Power-up Orbs (ATP, Shield, Turbo)
     for (const o of track.orbs) {
       if (o.taken) continue;
-      const ox = o.x - camX;
+      const ox = o.x - rCamX;
       if (ox < -30 || ox > W + 30) continue;
-      const bob = Math.sin(elapsed * 4.5 + o.x * 0.02) * 4;
+      const bob = Math.sin(elapsed * 4.5 + o.x * 0.02) * 3.5;
       const spr = tex[o.kind] || tex.atp;
       ctx.drawImage(spr, ox - 20, o.y + bob - 20, 40, 40);
     }
 
-    // Patrolling Macrophage White Blood Cells (pre-baked organic textured sprite)
+    // Patrolling Macrophage White Blood Cells (direct fast blit — no per-entity save/rotate!)
     for (const w of track.wbcs) {
-      const wx = w.x - camX;
+      const wx = w.x - rCamX;
       if (wx < -65 || wx > W + 65) continue;
       const size = w.r * 2.9;
-      ctx.save();
-      ctx.translate(wx, w.y);
-      ctx.rotate(elapsed * 0.7 + w.ph);
-      ctx.drawImage(tex.wbc, -size / 2, -size / 2, size, size);
-      ctx.restore();
+      ctx.drawImage(tex.wbc, wx - size / 2, w.y - size / 2, size, size);
     }
 
     // Finish Goal: High-Definition Glowing Egg (Ovum)
-    const ex = track.egg.x - camX;
+    const ex = track.egg.x - rCamX;
     if (ex > -160 && ex < W + 200) {
       const pulse = 1 + Math.sin(elapsed * 3.5) * 0.04;
       const sz = 235 * pulse;
-      ctx.save();
-      ctx.translate(ex, track.egg.y);
-      ctx.rotate(elapsed * 0.18);
-      ctx.drawImage(tex.egg, -sz / 2, -sz / 2, sz, sz);
-      ctx.restore();
+      ctx.drawImage(tex.egg, ex - sz / 2, track.egg.y - sz / 2, sz, sz);
     }
 
     // Sculpted Cellular Tissue Walls (Top & Bottom, seamless repeating cached strips)
-    const wallShift = -((camX) % 512);
+    const wallShift = -((rCamX) % 512);
     for (let wx = wallShift - 512; wx < W + 512; wx += 512) {
       ctx.drawImage(tex.wallTop, wx, 0);
       ctx.drawImage(tex.wallBottom, wx, H - 64);
     }
 
-    // Swimmers (AI first, remote friends, then local player on top)
-    for (const s of swimmers) if (!s.isPlayer && !s.isRemote) s.draw(ctx, camX, W, tex);
-    for (const s of swimmers) if (s.isRemote) s.draw(ctx, camX, W, tex);
-    if (player) player.draw(ctx, camX, W, tex);
+    // Swimmers with sub-frame interpolation (AI first, remote friends, then local player on top)
+    for (const s of swimmers) if (!s.isPlayer && !s.isRemote) s.draw(ctx, rCamX, W, tex, alpha);
+    for (const s of swimmers) if (s.isRemote) s.draw(ctx, rCamX, W, tex, alpha);
+    if (player) player.draw(ctx, rCamX, W, tex, alpha);
 
     // Particles
     for (const pt of particles) {
       ctx.fillStyle = pt.color;
       ctx.globalAlpha = Math.max(0, pt.life);
-      ctx.fillRect(pt.x - camX - pt.r, pt.y - pt.r, pt.r * 2, pt.r * 2);
+      ctx.fillRect(pt.x - rCamX - pt.r, pt.y - pt.r, pt.r * 2, pt.r * 2);
     }
     ctx.globalAlpha = 1;
 
     // Floating power-up / draft callouts
-    ctx.font = "bold 13px system-ui";
-    ctx.textAlign = "center";
-    for (const c of callouts) {
-      ctx.globalAlpha = Math.max(0, c.life);
-      ctx.fillStyle = c.color;
-      ctx.fillText(c.text, c.x - camX, c.y);
+    if (callouts.length) {
+      ctx.font = "bold 13px system-ui";
+      ctx.textAlign = "center";
+      for (const c of callouts) {
+        ctx.globalAlpha = Math.max(0, c.life);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, c.x - rCamX, c.y);
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
 
     // Speed lines along screen edges when boosting / turbo
     if (player && (player.turboTimer > 0 || player.boostTimer > 0)) {
@@ -544,22 +543,37 @@
   }
 
   function loop(ts) {
-    const rawDt = lastTs ? (ts - lastTs) / 1000 : 0.016;
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    requestAnimationFrame(loop);
+
+    const cap = FPS_CAPS[fpsCapIndex];
+    if (cap > 0 && lastRenderTs) {
+      const minMs = 1000 / cap - 1.2; // slight VSync tolerance so 60Hz/120Hz never skips a beat
+      if (ts - lastRenderTs < minMs) return;
+    }
+
+    const rawDt = lastTs ? (ts - lastTs) / 1000 : FIXED_DT;
     lastTs = ts;
+    lastRenderTs = ts;
+
+    // Fixed-timestep 120Hz physics accumulator (decouples movement from frame rate!)
+    physicsAccum = Math.min(0.08, physicsAccum + Math.min(0.05, Math.max(0, rawDt)));
+    while (physicsAccum >= FIXED_DT) {
+      update(FIXED_DT);
+      physicsAccum -= FIXED_DT;
+    }
+    const alpha = state === "playing" ? physicsAccum / FIXED_DT : 1;
+
+    draw(alpha);
 
     fpsFrames++;
     fpsAccum += rawDt;
-    if (fpsAccum >= 0.45) {
+    if (fpsAccum >= 0.5) {
       const fps = Math.round(fpsFrames / fpsAccum);
-      ui.fps.textContent = `${fps} FPS`;
+      const capLabel = cap ? `${cap}` : "Max";
+      ui.fpsBtn.textContent = `${fps} FPS · Cap ${capLabel}`;
       fpsFrames = 0;
       fpsAccum = 0;
     }
-
-    update(dt);
-    draw();
-    requestAnimationFrame(loop);
   }
 
   // ---- Multiplayer WebSocket Event Handlers ----
@@ -774,6 +788,11 @@
     } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     }
+  };
+  ui.fpsBtn.onclick = () => {
+    fpsCapIndex = (fpsCapIndex + 1) % FPS_CAPS.length;
+    const cap = FPS_CAPS[fpsCapIndex];
+    ui.fpsBtn.textContent = `Cap: ${cap ? cap + " FPS" : "Max"}`;
   };
   document.getElementById("btn-full").onclick = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
