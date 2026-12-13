@@ -78,6 +78,55 @@ const BioAudio = {
     this.tone(310, 0.24, "sawtooth", 0.09, 0.98);
     this.tone(392, 0.24, "sawtooth", 0.08, 0.98);
   },
+  // Formant-filtered cartoon newborn "WAAAAH! WAAAAH!" cry (zero external MP3s!)
+  babyCry(intense = false) {
+    if (this.muted || !this.ctx) return;
+    const playWail = (delay, baseFreq, dur, vol) => {
+      const now = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const formant = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(baseFreq * 0.88, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + dur * 0.28);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.06, now + dur * 0.65);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.78, now + dur);
+
+      // Classic quivering baby vibrato
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(intense ? 8.5 : 6.2, now);
+      lfoGain.gain.setValueAtTime(intense ? 26 : 18, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      // Vowel "WAAAH" mouth-formant bandpass filter sweep
+      formant.type = "bandpass";
+      formant.Q.setValueAtTime(3.2, now);
+      formant.frequency.setValueAtTime(850, now);
+      formant.frequency.exponentialRampToValueAtTime(1650, now + dur * 0.3);
+      formant.frequency.exponentialRampToValueAtTime(1020, now + dur);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.06);
+      gain.gain.setValueAtTime(vol * 0.92, now + dur * 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      osc.connect(formant);
+      formant.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + dur + 0.02);
+      lfo.stop(now + dur + 0.02);
+    };
+    const pitch = (intense ? 650 : 575) + (Math.random() - 0.5) * 55;
+    playWail(0, pitch, intense ? 0.52 : 0.46, intense ? 0.14 : 0.11);
+    playWail(intense ? 0.56 : 0.52, pitch * 0.96, intense ? 0.48 : 0.4, intense ? 0.12 : 0.09);
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -679,6 +728,7 @@ class Swimmer {
               this.stats.bullied++;
               if (this.isPlayer) {
                 BioAudio.boing();
+                BioAudio.babyCry(true);
                 events.shake(9);
                 events.callout(this.x, this.y - 24, "👨‍⚕️ BACK TO YOUR CRIB!", "#ef4444");
               }
@@ -733,7 +783,7 @@ class Swimmer {
             this.stats.bullied++;
             if (this.isPlayer) {
               BioAudio.boing();
-              BioAudio.whistle();
+              BioAudio.babyCry(true);
               events.shake(13);
               events.callout(this.x, this.y - 26, "🚨 HEAD NURSE CAUGHT YOU!", "#ff4d7d");
             }

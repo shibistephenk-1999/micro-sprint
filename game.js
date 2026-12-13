@@ -206,6 +206,7 @@
   const FPS_CAPS = [60, 120, 0]; // 0 = Native Monitor Refresh
   let fpsCapIndex = 0; // Default locked 60 FPS (click HUD pill to switch to 120 FPS or Auto)
   let boostSoundCooldown = 0;
+  let babyCryCooldown = 0;
   let fpsFrames = 0;
   let fpsAccum = 0;
   let hudAccum = 0;
@@ -430,8 +431,10 @@
       if (sw.isPlayer) {
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
         BioAudio.babyMorph();
+        setTimeout(() => BioAudio.babyCry(true), 240);
+        babyCryCooldown = 3.2;
         shakeMag = Math.max(shakeMag, 9);
-        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE TO THE EXIT! 🚨", 4000);
+        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE TO THE EXIT! 😭🚨", 4000);
       }
     },
     onEnterRoad: (sw) => {
@@ -485,6 +488,7 @@
     physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
+    babyCryCooldown = hospitalOnly ? 0.9 : 3.2;
     countdownTotal = 10.0;
     countdownLeft = countdownTotal;
     lastBeepInt = 11;
@@ -810,6 +814,15 @@
     const isPostFinish = state === "spectating" || state === "ended";
     elapsed += dt;
     if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
+
+    // Periodic hilarious "WAAAAH!" baby crying while escaping through the 3D Hospital!
+    if (state === "playing" && player && player.inHospital && !player.onRoad && !player.finished) {
+      babyCryCooldown -= dt;
+      if (babyCryCooldown <= 0) {
+        BioAudio.babyCry(false);
+        babyCryCooldown = 3.4 + Math.random() * 1.6;
+      }
+    }
 
     // Deterministic Mid-Race Chaos Events every 12 seconds (all friends get the exact same event!)
     const chaosTypes = [
