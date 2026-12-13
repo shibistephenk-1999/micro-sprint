@@ -182,16 +182,21 @@ async def read_ws_frame(reader: asyncio.StreamReader):
     return opcode, data
 
 
+ALLOWED_HATS = {"none", "shades", "crown", "tophat", "cowboy", "horns"}
+
+
 class Client:
     def __init__(self, cid: str, writer: asyncio.StreamWriter):
         self.id = cid
         self.writer = writer
         self.name = f"Racer-{cid[-3:]}"
         self.color = "#5ef2ff"
+        self.hat = "none"
         self.room = None
         self.state = None
         self.finished = False
         self.finish_time = None
+        self.stats = {}
         self.closed = False
         self.failed_pw = 0
         self.pw_lock_until = 0.0
@@ -229,6 +234,7 @@ class Room:
                 "id": c.id,
                 "name": c.name,
                 "color": c.color,
+                "hat": c.hat,
                 "isHost": c.id == self.host_id,
             }
             for c in self.clients.values()
@@ -310,7 +316,9 @@ class Room:
                 "id": r["id"],
                 "name": r["name"],
                 "color": r["color"],
+                "hat": r.get("hat", "none"),
                 "time": r["time"],
+                "stats": r.get("stats", {}),
                 "status": "finished",
             })
         for c in self.clients.values():
@@ -362,16 +370,25 @@ class Room:
         except asyncio.CancelledError:
             pass
 
-    async def record_finish(self, client: Client, race_time: float):
+    async def record_finish(self, client: Client, race_time: float, stats: dict = None):
         if client.finished or self.phase != "racing":
             return
         client.finished = True
         client.finish_time = round(max(1.0, float(race_time)), 2)
+        clean_stats = {}
+        if isinstance(stats, dict):
+            for k in ("hits", "mucus", "bullied", "taunts"):
+                v = stats.get(k, 0)
+                if isinstance(v, (int, float)) and math.isfinite(v):
+                    clean_stats[k] = max(0, min(999, int(v)))
+        client.stats = clean_stats
         self.results.append({
             "id": client.id,
             "name": client.name,
             "color": client.color,
+            "hat": client.hat,
             "time": client.finish_time,
+            "stats": clean_stats,
         })
         self.results.sort(key=lambda r: r["time"])
         board = self.build_leaderboard()
@@ -424,6 +441,9 @@ async def handle_ws_message(client: Client, msg: dict):
         color = str(msg.get("color", ""))
         if HEX_COLOR_RE.match(color):
             client.color = color
+        hat = str(msg.get("hat", "")).strip().lower()
+        if hat in ALLOWED_HATS:
+            client.hat = hat
         if client.room:
             await client.room.broadcast_lobby()
         return
@@ -536,8 +556,41 @@ async def handle_ws_message(client: Client, msg: dict):
         }, exclude_id=client.id)
         return
 
+    if t == "mine" and client.room and client.room.phase == "racing":
+        try:
+            mx = max(-500, min(25000, int(msg.get("x", 0))))
+            my = max(40, min(520, int(msg.get("y", 270))))
+        except Exception:
+            return
+        await client.room.broadcast({
+            "t": "mine", "ownerId": client.id, "ownerName": client.name, "x": mx, "y": my
+        }, exclude_id=client.id)
+        return
+
+    if t == "yoink" and client.room and client.room.phase == "racing":
+        target_id = str(msg.get("targetId", ""))[:24]
+        await client.room.broadcast({
+            "t": "yoink", "ownerId": client.id, "ownerName": client.name, "targetId": target_id
+        }, exclude_id=client.id)
+        return
+
+    if t == "dizzy" and client.room and client.room.phase == "racing":
+        target_id = str(msg.get("targetId", ""))[:24]
+        await client.room.broadcast({
+            "t": "dizzy", "ownerId": client.id, "ownerName": client.name, "targetId": target_id
+        }, exclude_id=client.id)
+        return
+
+    if t == "emote" and client.room and client.room.phase in ("racing", "finished"):
+        idx = msg.get("idx", 0)
+        if isinstance(idx, int) and 0 <= idx <= 3:
+            await client.room.broadcast({
+                "t": "emote", "ownerId": client.id, "idx": idx
+            }, exclude_id=client.id)
+        return
+
     if t == "done" and client.room and client.room.phase == "racing":
-        await client.room.record_finish(client, msg.get("time", 99.9))
+        await client.room.record_finish(client, msg.get("time", 99.9), msg.get("stats"))
         return
 
 

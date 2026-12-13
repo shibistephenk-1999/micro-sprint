@@ -27,7 +27,7 @@
           <span class="stamina-lbl">ATP</span>
           <div class="stamina-bar"><div id="stamina-p1"></div></div>
         </div>
-        <span class="pill rocket-pill hidden" id="hud-rocket" title="Left Click, Space, or R to fire Homing Rocket">🚀 x1 [Click/Space/R]</span>
+        <span class="pill rocket-pill hidden" id="hud-rocket" title="Left Click, Space, or R to use active gadget">🚀 ROCKET [Click/Space/R]</span>
         <button class="btn-sm" id="btn-guide" type="button" title="Controls & How to Play">? Guide</button>
         <button class="btn-sm" id="btn-full" type="button" title="Toggle Fullscreen">⛶ Full</button>
         <button class="btn-sm" id="btn-restart" type="button" title="Restart / Back to Lobby">↻ Restart</button>
@@ -37,6 +37,17 @@
 
     <main class="stage">
       <canvas id="canvas" width="960" height="540"></canvas>
+
+      <!-- Live Mid-Race Chaos Event Announcer Banner -->
+      <div class="chaos-banner hidden" id="chaos-banner">☕ CAFFEINE RUSH! 2x SPEED + INFINITE ATP!</div>
+
+      <!-- Floating Live Emote Taunt Bar (Keys 1-4) -->
+      <div class="emote-bar hidden" id="emote-bar">
+        <button class="emote-btn" data-emote="0" type="button"><kbd>1</kbd> BYE! 👋</button>
+        <button class="emote-btn" data-emote="1" type="button"><kbd>2</kbd> EZ 😎</button>
+        <button class="emote-btn" data-emote="2" type="button"><kbd>3</kbd> NOOO! 😭</button>
+        <button class="emote-btn" data-emote="3" type="button"><kbd>4</kbd> BONK! 💀</button>
+      </div>
 
       <!-- Fancy 10-Second Pre-Race Briefing & Countdown -->
       <div class="countdown hidden" id="countdown-banner">
@@ -77,29 +88,33 @@
               </div>
               <div class="boost-key-row">
                 <kbd class="k-wide k-rocket">LEFT CLICK</kbd> <span class="key-or">/</span> <kbd class="k-wide k-rocket">SPACE</kbd> <span class="key-or">/</span> <kbd class="k-big k-rocket">R</kbd>
-                <span><b>Fire Homing Rocket</b> 🚀</span>
+                <span><b>Use Sabotage Gadget</b> 🚀</span>
+              </div>
+              <div class="boost-key-row">
+                <kbd class="k-big">1</kbd><kbd class="k-big">2</kbd><kbd class="k-big">3</kbd><kbd class="k-big">4</kbd>
+                <span><b>Taunt Emotes</b> 😎</span>
               </div>
             </div>
 
             <div class="b-panel b-grab">
-              <div class="b-hdr c-green">✨ GRAB &amp; RIDE</div>
+              <div class="b-hdr c-green">✨ CHAOS GADGETS &amp; BOOSTS</div>
               <div class="item-list">
-                <div class="item-row"><span class="ico ico-rocket">🚀</span><div><b>Homing Rocket Launcher</b><small>Click, Space, or R — chases nearest rival &amp; slows them!</small></div></div>
-                <div class="item-row"><span class="ico ico-cyan">»</span><div><b>Slipstream Rings &amp; Currents</b><small>Big speed burst forward</small></div></div>
-                <div class="item-row"><span class="ico ico-gold">+</span><div><b>ATP Energy Orbs</b><small>Refills your boost bar</small></div></div>
-                <div class="item-row"><span class="ico ico-green">S</span><div><b>Enzyme Shield</b><small>Blocks 1 rocket / WBC hit &amp; mucus</small></div></div>
-                <div class="item-row"><span class="ico ico-pink">⚡</span><div><b>Turbo Surge</b><small>Super speed + phase through hazards</small></div></div>
+                <div class="item-row"><span class="ico ico-rocket">🚀</span><div><b>Homing Rocket</b><small>Blasts &amp; spins nearest rival (or stuns the Boss!)</small></div></div>
+                <div class="item-row"><span class="ico ico-lime">🟢</span><div><b>Slime Mine</b><small>Drop sticky trap behind you for chasers</small></div></div>
+                <div class="item-row"><span class="ico ico-yoink">🧲</span><div><b>Leader Yoink</b><small>Yanks 1st place backward &amp; slings you forward!</small></div></div>
+                <div class="item-row"><span class="ico ico-dizzy">🌀</span><div><b>Dizzy Cloud</b><small>Flips rival's Up/Down steering for 3s!</small></div></div>
+                <div class="item-row"><span class="ico ico-green">S</span><div><b>Shield / + ATP / ⚡ Turbo</b><small>Block chaos, refill boost, or phase fast</small></div></div>
               </div>
             </div>
 
             <div class="b-panel b-avoid">
-              <div class="b-hdr c-warn">⚠️ AVOID THESE</div>
+              <div class="b-hdr c-warn">⚠️ HAZARDS &amp; BOSS</div>
               <div class="item-list">
-                <div class="item-row"><span class="ico ico-lime">●</span><div><b>Green Mucus Blobs</b><small>Sticky gel — slows you way down</small></div></div>
-                <div class="item-row"><span class="ico ico-warn">✸</span><div><b>Pink White Blood Cells</b><small>Patrolling hazards — knock you back!</small></div></div>
+                <div class="item-row"><span class="ico ico-lime">●</span><div><b>Green Mucus &amp; Slime Mines</b><small>Sticky gel — slows &amp; spins you</small></div></div>
+                <div class="item-row"><span class="ico ico-warn">✸</span><div><b>WBCs &amp; Mega-Boss Gatekeeper</b><small>Giant boss guards the Egg — juke or rocket it!</small></div></div>
               </div>
               <div class="pro-tip">
-                💨 <b>Pro Tip:</b> Swim closely behind any rival to <b>Draft</b> for +12% free speed!
+                ⚡ <b>Chaos Events</b> trigger every ~12s (Caffeine Rush, Tidal Wave, Immune Stampede)!
               </div>
             </div>
           </div>
@@ -122,12 +137,15 @@
             <input id="input-name" type="text" maxlength="16" placeholder="Your racer name..." value="Speedy" />
             <div class="swatches" id="color-swatches" aria-label="Pick swimmer color"></div>
           </div>
+          <div class="hat-row" id="hat-picker" aria-label="Pick swimmer hat">
+            <span class="hat-lbl">Hat:</span>
+          </div>
 
           <div class="legend">
-            <span><b class="c-rocket">🚀 Rocket</b> Click / Space / R to fire</span>
-            <span><b class="c-gold">+ ATP Orb</b> Refill boost</span>
-            <span><b class="c-green">S Shield</b> Blocks rockets &amp; WBCs</span>
-            <span><b class="c-pink">⚡ Turbo</b> Phase super-speed</span>
+            <span><b class="c-rocket">🚀🟢🧲🌀 Gadgets</b> Click / Space / R</span>
+            <span><b class="c-gold">1-4 Emotes</b> Live taunts</span>
+            <span><b class="c-green">S Shield</b> Blocks sabotage</span>
+            <span><b class="c-pink">⚡ Chaos Events</b> &amp; Egg Boss!</span>
           </div>
 
           <div class="mode-section">
@@ -262,6 +280,7 @@
           <h1 id="end-title">First to the Egg!</h1>
           <p class="sub" id="end-stats"></p>
           <div class="leaderboard" id="end-leaderboard"></div>
+          <div class="awards-row" id="end-awards"></div>
           <div class="mode-row">
             <button class="btn-accent hidden" id="btn-spectate" type="button">👁️ Spectate Racers</button>
             <button class="btn-primary" id="btn-again" type="button">Race Again</button>

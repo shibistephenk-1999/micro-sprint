@@ -256,7 +256,10 @@ const BioTextures = (() => {
       atp: ["#fff5b8", "#ffd166", "rgba(255, 209, 102, 0)", "+"],
       shield: ["#d6ffff", "#38ef7d", "rgba(56, 239, 125, 0)", "S"],
       turbo: ["#ffd6ff", "#ff4fd8", "rgba(255, 79, 216, 0)", "⚡"],
-      rocket: ["#ffe4c4", "#ff5e3a", "rgba(255, 94, 58, 0)", "🚀"]
+      rocket: ["#ffe4c4", "#ff5e3a", "rgba(255, 94, 58, 0)", "🚀"],
+      mine: ["#e4ffba", "#84e82c", "rgba(132, 232, 44, 0)", "🟢"],
+      yoink: ["#d4ecff", "#3b82f6", "rgba(59, 130, 246, 0)", "🧲"],
+      dizzy: ["#f0d4ff", "#a855f7", "rgba(168, 85, 247, 0)", "🌀"]
     }[kind];
 
     const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, 24);
@@ -275,10 +278,89 @@ const BioTextures = (() => {
     ctx.stroke();
 
     ctx.fillStyle = "#081722";
-    ctx.font = kind === "rocket" ? "13px system-ui" : "bold 12px system-ui";
+    const isEmoji = ["rocket", "mine", "yoink", "dizzy"].includes(kind);
+    ctx.font = isEmoji ? "13px system-ui" : "bold 12px system-ui";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(palette[3], cx, cy + 0.5);
+    return c;
+  }
+
+  function buildBossSprite(stunned = false) {
+    const S = 180, cx = S / 2, cy = S / 2;
+    const [c, ctx] = makeCanvas(S, S);
+
+    // Menacing pulsing red-purple outer aura
+    const aura = ctx.createRadialGradient(cx, cy, 34, cx, cy, 86);
+    aura.addColorStop(0, stunned ? "rgba(255, 209, 102, 0.45)" : "rgba(255, 45, 95, 0.48)");
+    aura.addColorStop(1, "rgba(255, 45, 95, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant bumpy macrophage boss body
+    ctx.beginPath();
+    for (let i = 0; i <= 84; i++) {
+      const a = (i / 84) * Math.PI * 2;
+      const r = 56 + Math.sin(a * 11) * 8 + Math.cos(a * 5) * 4;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const g = ctx.createRadialGradient(cx - 14, cy - 14, 10, cx, cy, 66);
+    g.addColorStop(0, stunned ? "#fff1c2" : "#ffd1df");
+    g.addColorStop(0.5, stunned ? "#ff9f43" : "#ff4d7d");
+    g.addColorStop(1, stunned ? "#a64417" : "#8f133b");
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 235, 240, 0.9)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Goofy angry (or X-X stunned!) cartoon eyes + grin
+    if (stunned) {
+      ctx.strokeStyle = "#2b0915";
+      ctx.lineWidth = 4;
+      [[-18, -10], [18, -10]].forEach(([ex, ey]) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + ex - 8, cy + ey - 8); ctx.lineTo(cx + ex + 8, cy + ey + 8);
+        ctx.moveTo(cx + ex + 8, cy + ey - 8); ctx.lineTo(cx + ex - 8, cy + ey + 8);
+        ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.arc(cx, cy + 20, 12, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Big cartoon white eyeballs + angry eyebrows
+      [[-18, -8], [18, -8]].forEach(([ex, ey]) => {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(cx + ex, cy + ey, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#190610";
+        ctx.beginPath();
+        ctx.arc(cx + ex - 3, cy + ey, 6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.strokeStyle = "#2b0915";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy - 23); ctx.lineTo(cx - 6, cy - 15);
+      ctx.moveTo(cx + 32, cy - 23); ctx.lineTo(cx + 6, cy - 15);
+      ctx.stroke();
+      // Tooth grin
+      ctx.fillStyle = "#2b0915";
+      ctx.beginPath();
+      ctx.arc(cx, cy + 16, 18, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 10, cy + 16, 7, 6);
+      ctx.fillRect(cx + 3, cy + 16, 7, 6);
+    }
     return c;
   }
 
@@ -334,6 +416,11 @@ const BioTextures = (() => {
     cache.shield = buildPowerupSprite("shield");
     cache.turbo = buildPowerupSprite("turbo");
     cache.rocket = buildPowerupSprite("rocket");
+    cache.mine = buildPowerupSprite("mine");
+    cache.yoink = buildPowerupSprite("yoink");
+    cache.dizzy = buildPowerupSprite("dizzy");
+    cache.boss = buildBossSprite(false);
+    cache.bossStun = buildBossSprite(true);
     cache.ring = buildRingSprite();
     cache.glowCyan = buildSwimmerGlow("rgba(94, 242, 255, 0.42)");
     cache.glowTurbo = buildSwimmerGlow("rgba(255, 79, 216, 0.58)");

@@ -51,6 +51,22 @@ const BioAudio = {
     this.tone(110, 0.32, "sawtooth", 0.12, 0.35);
     this.tone(75, 0.28, "square", 0.08, 0.5);
   },
+  boing() {
+    this.tone(190, 0.22, "sine", 0.1, 2.3);
+    setTimeout(() => this.tone(420, 0.18, "sine", 0.07, 0.55), 90);
+  },
+  whistle() { this.tone(780, 0.35, "sine", 0.07, 0.32); },
+  yoink() {
+    this.tone(240, 0.16, "triangle", 0.09, 2.4);
+    setTimeout(() => this.tone(560, 0.2, "sine", 0.08, 0.55), 90);
+  },
+  dizzy() {
+    [480, 390, 520, 340].forEach((f, i) => setTimeout(() => this.tone(f, 0.11, "sine", 0.07), i * 65));
+  },
+  emote() { this.tone(660, 0.09, "triangle", 0.07, 1.35); },
+  chaosEvent() {
+    [330, 440, 660].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, "sawtooth", 0.06, 1.1), i * 80));
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -63,6 +79,7 @@ class Swimmer {
     this.isRemote = Boolean(opts.isRemote);
     this.label = opts.label || "AI";
     this.color = opts.color || "rgba(195,238,255,0.72)";
+    this.hat = opts.hat || "none";
     this.x = x;
     this.y = y;
     this.prevX = x;
@@ -77,8 +94,15 @@ class Swimmer {
     this.boostTimer = 0;
     this.turboTimer = 0;
     this.shieldTimer = 0;
-    this.stunTimer = 0; // Slowed after getting hit by a Homing Rocket!
-    this.rockets = 0;
+    this.stunTimer = 0; // Slowed after getting hit by a Rocket / Boss / Slime Mine!
+    this.spinTimer = 0; // Hilarious pinwheel spin-out animation!
+    this.spinAngle = 0;
+    this.dizzyTimer = 0; // Flips Up/Down steering for 3s!
+    this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
+    this.emoteText = "";
+    this.emoteTimer = 0;
+    this.stats = { hits: 0, mucus: 0, bullied: 0, taunts: 0 };
+    this._inMucus = false;
     this.drafting = false;
     this.slowed = false;
     this.phase = (opts.phase || 0) * Math.PI * 2;
@@ -91,6 +115,15 @@ class Swimmer {
 
     // Smooth remote networking interpolation state
     this.netTarget = { x, y, vx: 180, vy: 0, ts: performance.now() };
+  }
+
+  triggerSpinOut(dur = 1.6) {
+    this.spinTimer = Math.max(this.spinTimer, dur);
+  }
+
+  showEmote(text) {
+    this.emoteText = text;
+    this.emoteTimer = 2.3;
   }
 
   applyNetSnapshot(arr) {
@@ -107,6 +140,13 @@ class Swimmer {
   updateRemote(dt, H) {
     this.prevX = this.x;
     this.prevY = this.y;
+    if (this.spinTimer > 0) {
+      this.spinTimer = Math.max(0, this.spinTimer - dt);
+      this.spinAngle += 16 * dt;
+    }
+    if (this.dizzyTimer > 0) this.dizzyTimer = Math.max(0, this.dizzyTimer - dt);
+    if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - dt);
+    if (this.emoteTimer > 0) this.emoteTimer = Math.max(0, this.emoteTimer - dt);
     // Dead-reckoning + smooth exponential blend so 200ms global ping stays silky smooth
     const age = Math.min(0.25, (performance.now() - this.netTarget.ts) / 1000);
     const predX = this.netTarget.x + this.netTarget.vx * age;
@@ -137,7 +177,8 @@ class Swimmer {
     let ax = 0, ay = 0, wantBoost = false;
     if (this.isPlayer) {
       ax = input.x;
-      ay = input.y;
+      // Dizzy Cloud flips Up/Down controls for pure comedy chaos!
+      ay = this.dizzyTimer > 0 ? -input.y : input.y;
       wantBoost = input.boost;
     } else {
       // APEX PRO AI: aggressive obstacle prediction, power-up hunting, drafting & smart boost bursts!
@@ -158,11 +199,11 @@ class Swimmer {
           bonusTargetY = r.y;
         }
       }
-      // 2. Actively hunt Turbo, Rocket, Shield, and ATP orbs
+      // 2. Actively hunt Turbo, Sabotage gadgets, Shield, and ATP orbs
       for (const o of track.orbs) {
         if (o.taken) continue;
         const dx = o.x - this.x;
-        const want = o.kind === "turbo" || o.kind === "rocket" || o.kind === "shield" || this.stamina < 72;
+        const want = o.kind !== "atp" || this.stamina < 72;
         if (want && dx > -4 && dx < bestBonusDist && Math.abs(o.y - this.y) < 145) {
           bestBonusDist = dx;
           bonusTargetY = o.y;
@@ -209,6 +250,15 @@ class Swimmer {
         }
       }
 
+      // 5b. Dodge the Mega-Macrophage Boss guarding the Egg!
+      if (track.boss && track.boss.stunTimer <= 0 && this.turboTimer <= 0) {
+        const dx = track.boss.x - this.x, dy = track.boss.y - this.y;
+        if (dx > -40 && dx < 260 && Math.abs(dy) < track.boss.r + 58) {
+          const away = dy >= 0 ? -1 : 1;
+          steerY += away * 5.2;
+        }
+      }
+
       // 6. Final sprint straight into the Egg!
       if (track.egg.x - this.x < 420) {
         steerY = (track.egg.y - this.y) * 0.05;
@@ -225,18 +275,27 @@ class Swimmer {
       }
     }
 
-    // Stamina & timers
+    const chaos = events.chaosEvent || null;
+    // Stamina & timers (Caffeine Rush grants infinite ATP!)
     this.boosting = false;
-    if (wantBoost && this.stamina > 8) {
+    if (wantBoost && (this.stamina > 8 || chaos === "caffeine")) {
       this.boosting = true;
-      this.stamina = Math.max(0, this.stamina - 42 * dt);
+      if (chaos !== "caffeine") this.stamina = Math.max(0, this.stamina - 42 * dt);
     } else {
-      this.stamina = Math.min(100, this.stamina + 20 * dt);
+      this.stamina = Math.min(100, this.stamina + (chaos === "caffeine" ? 55 : 20) * dt);
     }
     if (this.boostTimer > 0) this.boostTimer -= dt;
     if (this.turboTimer > 0) this.turboTimer -= dt;
     if (this.shieldTimer > 0) this.shieldTimer -= dt;
     if (this.stunTimer > 0) this.stunTimer -= dt;
+    if (this.dizzyTimer > 0) this.dizzyTimer -= dt;
+    if (this.emoteTimer > 0) this.emoteTimer -= dt;
+    if (this.spinTimer > 0) {
+      this.spinTimer = Math.max(0, this.spinTimer - dt);
+      this.spinAngle += 18 * dt;
+    } else {
+      this.spinAngle = 0;
+    }
 
     // Drafting behind another racer (slipstream bonus!)
     this.drafting = false;
@@ -270,6 +329,13 @@ class Swimmer {
         }
       }
     }
+    if (this.slowed && !this._inMucus) {
+      this.stats.mucus++;
+    }
+    this._inMucus = this.slowed;
+
+    const chaosSpeedMult = chaos === "caffeine" ? 1.38 : 1;
+    const chaosWavePush = chaos === "wave" ? 95 : 0;
 
     const mult =
       (this.boosting ? 1.44 : 1) *
@@ -277,10 +343,11 @@ class Swimmer {
       (this.turboTimer > 0 ? 1.58 : 1) *
       (this.drafting ? 1.12 : 1) *
       (this.slowed ? 0.54 : 1) *
-      (this.stunTimer > 0 ? 0.42 : 1);
+      (this.stunTimer > 0 ? 0.42 : 1) *
+      chaosSpeedMult;
 
     const targetVx =
-      (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.42) : this.baseSpeed) * mult + currentPushX * 0.85;
+      (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.42) : this.baseSpeed) * mult + currentPushX * 0.85 + chaosWavePush;
     const targetVy = ay * (this.isPlayer ? 295 : 305) * (this.slowed ? 0.65 : 1) * (this.stunTimer > 0 ? 0.65 : 1);
 
     // Frame-rate independent exponential smoothing (silky fluid at both 60 & 120 FPS!)
@@ -332,15 +399,22 @@ class Swimmer {
             events.callout(this.x, this.y - 18, "TURBO!", "#ff4fd8");
             events.burst(orb.x, orb.y, "#ff4fd8", 16);
           }
-        } else if (orb.kind === "rocket") {
+        } else if (orb.kind === "rocket" || orb.kind === "mine" || orb.kind === "yoink" || orb.kind === "dizzy") {
+          const labels = {
+            rocket: ["🚀 ROCKET!", "#ff7b54"],
+            mine: ["🟢 SLIME MINE!", "#b7f554"],
+            yoink: ["🧲 LEADER YOINK!", "#60a5fa"],
+            dizzy: ["🌀 DIZZY CLOUD!", "#c084fc"]
+          };
           if (this.isPlayer) {
-            this.rockets = Math.min(2, this.rockets + 1);
+            if (this.items.length < 2) this.items.push(orb.kind);
+            else this.items[1] = orb.kind;
             BioAudio.orb();
-            events.callout(this.x, this.y - 20, "🚀 ROCKET! [Click/Space/R]", "#ff7b54");
-            events.burst(orb.x, orb.y, "#ff5e3a", 14);
-          } else if (!events.isMultiplayer && Math.random() < 0.88) {
-            // Ruthless Apex AI immediately locks & fires rockets at whoever is ahead!
-            events.spawnRocket(this, null);
+            events.callout(this.x, this.y - 20, `${labels[orb.kind][0]} [Click/Space/R]`, labels[orb.kind][1]);
+            events.burst(orb.x, orb.y, labels[orb.kind][1], 14);
+          } else if (!events.isMultiplayer && Math.random() < 0.86) {
+            // Ruthless Apex AI immediately deploys sabotage gadgets!
+            events.useGadget(this, orb.kind);
           }
         }
       }
@@ -368,10 +442,48 @@ class Swimmer {
         } else {
           this.vx = nx * 240 - 95;
           this.vy = ny * 290;
+          this.triggerSpinOut(1.15);
+          this.stats.bullied++;
           if (this.isPlayer) {
-            BioAudio.hit();
+            BioAudio.boing();
             events.shake(9);
+            events.callout(this.x, this.y - 22, "BONK!", "#ff6b81");
             events.burst(this.x, this.y, "#ff6b81", 12);
+          }
+        }
+      }
+    }
+
+    // Mega-Macrophage Final Gatekeeper Boss collision
+    if (track.boss && track.boss.stunTimer <= 0 && this.turboTimer <= 0) {
+      const b = track.boss;
+      const dx = this.x - b.x, dy = this.y - b.y;
+      const distSq = dx * dx + dy * dy;
+      const minD = this.r + b.r;
+      if (distSq < minD * minD && distSq > 0.01) {
+        const d = Math.sqrt(distSq);
+        const nx = dx / d, ny = dy / d;
+        this.x = b.x + nx * (minD + 5);
+        this.y = b.y + ny * (minD + 5);
+        if (this.shieldTimer > 0) {
+          this.shieldTimer = 0;
+          this.vx = Math.max(this.vx, 220);
+          if (this.isPlayer) {
+            BioAudio.shieldBreak();
+            events.callout(this.x, this.y - 22, "SHIELDED BOSS!", "#38ef7d");
+          }
+        } else {
+          this.vx = -220;
+          this.vy = ny * 340;
+          this.stunTimer = 1.4;
+          this.triggerSpinOut(1.6);
+          this.stats.bullied++;
+          if (this.isPlayer) {
+            BioAudio.boing();
+            BioAudio.whistle();
+            events.shake(14);
+            events.callout(this.x, this.y - 26, "MEGA BONK!! 💀", "#ff4d7d");
+            events.burst(this.x, this.y, "#ff4d7d", 18);
           }
         }
       }
@@ -414,7 +526,8 @@ class Swimmer {
 
     ctx.save();
     ctx.translate(sx, ry);
-    ctx.rotate(angle);
+    const drawAngle = this.spinTimer > 0 ? angle + this.spinAngle : angle;
+    ctx.rotate(drawAngle);
 
     // Fast 2-pass tapered flagellum tail (6x faster than 12 individual stroke calls!)
     const len = isHuman ? 38 : 28;
@@ -470,6 +583,43 @@ class Swimmer {
     ctx.ellipse(this.r * 0.25, -this.r * 0.2, this.r * 0.46, this.r * 0.22, -0.2, 0, Math.PI * 2);
     ctx.fill();
 
+    // Goofy Swimmer Hats & Accessories!
+    if (this.hat && this.hat !== "none") {
+      if (this.hat === "shades") {
+        ctx.fillStyle = "#111827";
+        ctx.fillRect(1, -6, 6, 4.5);
+        ctx.fillRect(1, 1.5, 6, 4.5);
+        ctx.fillStyle = "#5ef2ff";
+        ctx.fillRect(2, -5, 3, 2);
+        ctx.fillRect(2, 2.5, 3, 2);
+      } else if (this.hat === "crown") {
+        ctx.fillStyle = "#ffd166";
+        ctx.beginPath();
+        ctx.moveTo(-4, -8); ctx.lineTo(-3, -15); ctx.lineTo(0, -11); ctx.lineTo(3, -16); ctx.lineTo(5, -11); ctx.lineTo(7, -14); ctx.lineTo(6, -8);
+        ctx.closePath();
+        ctx.fill();
+      } else if (this.hat === "tophat") {
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(-5, -11, 12, 3);
+        ctx.fillRect(-3, -20, 8, 9);
+        ctx.fillStyle = "#ff4d7d";
+        ctx.fillRect(-3, -13, 8, 2);
+      } else if (this.hat === "cowboy") {
+        ctx.fillStyle = "#b45309";
+        ctx.beginPath();
+        ctx.ellipse(1, -9, 10, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#d97706";
+        ctx.fillRect(-4, -16, 10, 7);
+      } else if (this.hat === "horns") {
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.moveTo(-2, -7); ctx.lineTo(-6, -15); ctx.lineTo(1, -9);
+        ctx.moveTo(4, -7); ctx.lineTo(9, -15); ctx.lineTo(1, -9);
+        ctx.fill();
+      }
+    }
+
     // Enzyme Shield bubble
     if (this.shieldTimer > 0) {
       ctx.strokeStyle = "rgba(56, 239, 125, 0.9)";
@@ -481,27 +631,47 @@ class Swimmer {
       ctx.stroke();
     }
 
-    // Rocket-stunned dizzy ring
-    if (this.stunTimer > 0) {
-      ctx.strokeStyle = "rgba(255, 94, 58, 0.92)";
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([4, 4]);
+    // Dizzy inverted-controls purple swirl
+    if (this.dizzyTimer > 0) {
+      ctx.strokeStyle = "#c084fc";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, this.r * 2.1, 0, Math.PI * 2);
+      ctx.arc(0, 0, this.r * 2.2, this.phase, this.phase + Math.PI * 1.3);
       ctx.stroke();
-      ctx.setLineDash([]);
     }
 
-    // Cached-width nameplate (zero per-frame measureText!)
-    if (isHuman) {
-      ctx.rotate(-angle);
-      const tw = this._labelW;
-      ctx.fillStyle = "rgba(4, 18, 28, 0.72)";
-      ctx.fillRect(-tw / 2, -26, tw, 15);
-      ctx.font = "bold 11px system-ui";
-      ctx.textAlign = "center";
-      ctx.fillStyle = this.isPlayer ? "#ffffff" : this.color;
-      ctx.fillText(this.label, 0, -15);
+    // Rocket-stunned / Spin-out cartoon stars!
+    if (this.stunTimer > 0 || this.spinTimer > 0) {
+      ctx.fillStyle = "#ffd166";
+      for (let i = 0; i < 3; i++) {
+        const sa = this.phase * 0.4 + (i * Math.PI * 2) / 3;
+        ctx.fillRect(Math.cos(sa) * 16 - 2, Math.sin(sa) * 16 - 2, 4, 4);
+      }
+    }
+
+    // Cached-width nameplate + live Emote speech bubble
+    if (isHuman || this.emoteTimer > 0) {
+      ctx.rotate(-drawAngle);
+      if (isHuman) {
+        const tw = this._labelW;
+        ctx.fillStyle = "rgba(4, 18, 28, 0.72)";
+        ctx.fillRect(-tw / 2, -28, tw, 15);
+        ctx.font = "bold 11px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillStyle = this.isPlayer ? "#ffffff" : this.color;
+        ctx.fillText(this.label, 0, -17);
+      }
+      if (this.emoteTimer > 0 && this.emoteText) {
+        ctx.font = "bold 12px system-ui";
+        ctx.textAlign = "center";
+        const ew = Math.max(46, this.emoteText.length * 7.5 + 14);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+        ctx.beginPath();
+        ctx.roundRect(-ew / 2, -52, ew, 20, 8);
+        ctx.fill();
+        ctx.fillStyle = "#081722";
+        ctx.fillText(this.emoteText, 0, -38);
+      }
     }
 
     ctx.restore();
@@ -537,9 +707,15 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     if (rand() < 0.46) {
       rings.push({ x: x + 38, y: 92 + rand() * (H - 184), r: 26 });
     }
-    if (rand() < 0.66) {
+    if (rand() < 0.72) {
       const pRoll = rand();
-      const kind = pRoll < 0.46 ? "atp" : pRoll < 0.68 ? "rocket" : pRoll < 0.85 ? "shield" : "turbo";
+      const kind =
+        pRoll < 0.34 ? "atp" :
+        pRoll < 0.54 ? "rocket" :
+        pRoll < 0.66 ? "mine" :
+        pRoll < 0.76 ? "yoink" :
+        pRoll < 0.85 ? "dizzy" :
+        pRoll < 0.93 ? "shield" : "turbo";
       orbs.push({ x: x + 145, y: 84 + rand() * (H - 168), r: 13, kind, taken: false });
     }
     if (rand() < 0.24) {
@@ -563,5 +739,16 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     });
   }
 
-  return { seed, length, egg: { x: length, y: H / 2, r: 66 }, mucus, wbcs, rings, orbs, currents, bokeh };
+  const boss = {
+    x: length - 370,
+    y: H / 2,
+    baseY: H / 2,
+    r: 52,
+    amp: 135,
+    spd: 1.55,
+    ph: rand() * Math.PI * 2,
+    stunTimer: 0
+  };
+
+  return { seed, length, egg: { x: length, y: H / 2, r: 66 }, boss, mucus, wbcs, rings, orbs, currents, bokeh };
 }

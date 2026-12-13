@@ -38,7 +38,23 @@
   const tex = BioTextures.init();
 
   const COLORS = ["#5ef2ff", "#ffd166", "#ff6b9d", "#38ef7d", "#ff9f43", "#b980ff"];
+  const HATS = [
+    ["none", "None"],
+    ["shades", "🕶️ Shades"],
+    ["crown", "👑 Crown"],
+    ["tophat", "🎩 Top Hat"],
+    ["cowboy", "🤠 Cowboy"],
+    ["horns", "😈 Horns"]
+  ];
+  const EMOTES = ["BYE! 👋", "EZ 😎", "NOOO! 😭", "BONK! 💀"];
+  const GADGET_LABELS = {
+    rocket: "🚀 ROCKET",
+    mine: "🟢 SLIME MINE",
+    yoink: "🧲 YOINK",
+    dizzy: "🌀 DIZZY"
+  };
   let myColor = COLORS[0];
+  let myHat = "none";
 
   const ui = {
     rank: document.getElementById("hud-rank"),
@@ -47,6 +63,10 @@
     net: document.getElementById("hud-net"),
     rocketPill: document.getElementById("hud-rocket"),
     stamina: document.getElementById("stamina-p1"),
+    chaosBanner: document.getElementById("chaos-banner"),
+    emoteBar: document.getElementById("emote-bar"),
+    hatPicker: document.getElementById("hat-picker"),
+    endAwards: document.getElementById("end-awards"),
     countdown: document.getElementById("countdown-banner"),
     briefingCard: document.getElementById("briefing-card"),
     bigCount: document.getElementById("big-count"),
@@ -105,17 +125,36 @@
     ui.swatches.appendChild(b);
   });
 
+  // Build hat picker buttons
+  HATS.forEach(([id, label], idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hat-btn" + (idx === 0 ? " active" : "");
+    b.textContent = label;
+    b.onclick = () => {
+      myHat = id;
+      ui.hatPicker.querySelectorAll(".hat-btn").forEach((el) => el.classList.remove("active"));
+      b.classList.add("active");
+      syncProfile();
+    };
+    ui.hatPicker.appendChild(b);
+  });
+
   const keys = new Set();
   let isMultiplayer = false;
   let currentRoom = null;
-  let state = "menu"; // menu | lobby | countdown | playing | ended
+  let state = "menu"; // menu | lobby | countdown | playing | ended | spectating
   let track = generateTrack(4242, 9600, H);
   let swimmers = [];
   let remoteMap = {};
   let player = null;
   let rockets = [];
+  let mines = [];
+  let beams = [];
   let particles = [];
   let callouts = [];
+  let activeChaosEvent = null;
+  let lastChaosSlot = -1;
   let camX = 0;
   let prevCamX = 0;
   let elapsed = 0;
@@ -144,7 +183,7 @@
   }
 
   function syncProfile() {
-    MicroNet.send({ t: "profile", name: playerName(), color: myColor });
+    MicroNet.send({ t: "profile", name: playerName(), color: myColor, hat: myHat });
   }
   ui.name.addEventListener("change", syncProfile);
 
@@ -222,11 +261,124 @@
     }
   }
 
+  function findLeader(excludeSwimmer) {
+    let best = null;
+    for (const s of swimmers) {
+      if (s === excludeSwimmer || s.finished) continue;
+      if (!best || s.x > best.x) best = s;
+    }
+    return best;
+  }
+
+  function dropSlimeMine(owner, x, y, fromNetwork = false) {
+    mines.push({
+      ownerId: owner ? owner.id : "remote",
+      x, y, r: 28, life: 16.0, armedIn: 0.35
+    });
+    if (owner && owner.isPlayer) {
+      BioAudio.boing();
+      addCallout(owner.x, owner.y - 22, "🟢 SLIME TRAP DROPPED!", "#b7f554");
+      if (isMultiplayer && !fromNetwork) {
+        MicroNet.send({ t: "mine", x: Math.round(x), y: Math.round(y) });
+      }
+    }
+  }
+
+  function triggerLeaderYoink(shooter, explicitTargetId, fromNetwork = false) {
+    let target = explicitTargetId
+      ? swimmers.find((s) => s.id === explicitTargetId && !s.finished)
+      : findLeader(shooter);
+    if (!target || (shooter && shooter.x > target.x + 25 && !explicitTargetId)) {
+      // Already in 1st place -> mini self-sling burst!
+      if (shooter && shooter.isPlayer) {
+        shooter.boostTimer = Math.max(shooter.boostTimer, 0.8);
+        BioAudio.yoink();
+        addCallout(shooter.x, shooter.y - 22, "🧲 SELF SLING!", "#60a5fa");
+      }
+      return;
+    }
+
+    beams.push({ from: shooter, to: target, life: 0.65, color: "#60a5fa" });
+    if (shooter) {
+      shooter.vx = Math.max(shooter.vx, 390);
+      shooter.boostTimer = Math.max(shooter.boostTimer, 0.65);
+    }
+    if (target.shieldTimer > 0) {
+      target.shieldTimer = 0;
+      if (target.isPlayer) {
+        BioAudio.shieldBreak();
+        addCallout(target.x, target.y - 22, "SHIELD BLOCKED YOINK!", "#38ef7d");
+      }
+    } else if (target.turboTimer <= 0) {
+      target.vx = -110;
+      target.stunTimer = Math.max(target.stunTimer, 1.5);
+      target.triggerSpinOut(1.3);
+      target.stats.bullied++;
+      if (shooter && shooter.stats) shooter.stats.hits++;
+      if (target.isPlayer) {
+        BioAudio.whistle();
+        shakeMag = Math.max(shakeMag, 10);
+        addCallout(target.x, target.y - 24, "🧲 YOINKED BACK!!", "#60a5fa");
+      } else if (shooter && shooter.isPlayer) {
+        BioAudio.yoink();
+        addCallout(target.x, target.y - 24, `🧲 YOINKED ${target.label}!`, "#60a5fa");
+      }
+      burst(target.x, target.y, "#60a5fa", 16);
+    }
+
+    if (shooter && shooter.isPlayer && isMultiplayer && !fromNetwork) {
+      MicroNet.send({ t: "yoink", targetId: target.id });
+    }
+  }
+
+  function triggerDizzyCloud(shooter, explicitTargetId, fromNetwork = false) {
+    let target = explicitTargetId
+      ? swimmers.find((s) => s.id === explicitTargetId && !s.finished)
+      : findNearestTarget(shooter);
+    if (!target) return;
+
+    beams.push({ from: shooter, to: target, life: 0.55, color: "#c084fc" });
+    if (target.shieldTimer > 0) {
+      target.shieldTimer = 0;
+      if (target.isPlayer) {
+        BioAudio.shieldBreak();
+        addCallout(target.x, target.y - 22, "SHIELD BLOCKED DIZZY!", "#38ef7d");
+      }
+    } else if (target.turboTimer <= 0) {
+      target.dizzyTimer = 3.2;
+      target.triggerSpinOut(0.9);
+      target.stats.bullied++;
+      if (shooter && shooter.stats) shooter.stats.hits++;
+      if (target.isPlayer) {
+        BioAudio.dizzy();
+        shakeMag = Math.max(shakeMag, 7);
+        addCallout(target.x, target.y - 24, "🌀 CONTROLS FLIPPED!!", "#c084fc");
+      } else if (shooter && shooter.isPlayer) {
+        BioAudio.dizzy();
+        addCallout(target.x, target.y - 24, `🌀 DIZZIED ${target.label}!`, "#c084fc");
+      }
+      burst(target.x, target.y, "#c084fc", 16);
+    }
+
+    if (shooter && shooter.isPlayer && isMultiplayer && !fromNetwork) {
+      MicroNet.send({ t: "dizzy", targetId: target.id });
+    }
+  }
+
+  function useGadget(shooter, kind) {
+    if (kind === "rocket") spawnRocket(shooter, null, false);
+    else if (kind === "mine") dropSlimeMine(shooter, shooter.x - 24, shooter.y, false);
+    else if (kind === "yoink") triggerLeaderYoink(shooter, null, false);
+    else if (kind === "dizzy") triggerDizzyCloud(shooter, null, false);
+  }
+
   const eventsApi = {
     get isMultiplayer() { return isMultiplayer; },
+    get chaosEvent() { return activeChaosEvent; },
     burst,
     callout: addCallout,
     spawnRocket,
+    useGadget,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); }
   };
 
@@ -236,8 +388,14 @@
     swimmers = [];
     remoteMap = {};
     rockets = [];
+    mines = [];
+    beams = [];
     particles = [];
     callouts = [];
+    activeChaosEvent = null;
+    lastChaosSlot = -1;
+    ui.chaosBanner.classList.add("hidden");
+    ui.emoteBar.classList.add("hidden");
     serverResults = [];
     allFinished = false;
     spectateTarget = null;
@@ -254,11 +412,12 @@
     const myId = multiplayer ? (MicroNet.getId() || "local") : "local";
     const humanList = multiplayer
       ? roster
-      : [{ id: "local", name: playerName(), color: myColor }];
+      : [{ id: "local", name: playerName(), color: myColor, hat: myHat }];
 
     const aiNeeded = multiplayer ? (aiFill ? Math.max(0, 10 - humanList.length) : 0) : 5;
     const totalRacers = humanList.length + aiNeeded;
     const rand = mulberry32(seed + 77);
+    const aiHats = ["none", "shades", "horns", "cowboy", "tophat", "crown"];
 
     // Spawn humans evenly across lanes
     humanList.forEach((h, i) => {
@@ -269,6 +428,7 @@
         isRemote: !isMe,
         label: isMe ? `${h.name} (YOU)` : h.name,
         color: h.color,
+        hat: h.hat || "none",
         phase: rand()
       });
       swimmers.push(sw);
@@ -282,6 +442,7 @@
       const y = totalRacers > 1 ? 76 + (slot * (H - 152)) / (totalRacers - 1) : H * 0.5;
       swimmers.push(new Swimmer("ai-" + i, 96 + rand() * 34, y, {
         label: "A" + (i + 1),
+        hat: aiHats[Math.floor(rand() * aiHats.length)],
         aiVariance: rand(),
         phase: rand()
       }));
@@ -324,6 +485,28 @@
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
   }
 
+  function renderAwards(rows) {
+    ui.endAwards.textContent = "";
+    const finished = rows.filter((r) => r.status === "finished" && r.stats);
+    if (!finished.length) return;
+    const awards = [];
+    const topHits = [...finished].sort((a, b) => (b.stats.hits || 0) - (a.stats.hits || 0))[0];
+    if (topHits && (topHits.stats.hits || 0) > 0) awards.push(`🎯 Sniper: ${topHits.name} (${topHits.stats.hits})`);
+    const topMucus = [...finished].sort((a, b) => (b.stats.mucus || 0) - (a.stats.mucus || 0))[0];
+    if (topMucus && (topMucus.stats.mucus || 0) > 0) awards.push(`🟢 Slime Magnet: ${topMucus.name}`);
+    const topBullied = [...finished].sort((a, b) => (b.stats.bullied || 0) - (a.stats.bullied || 0))[0];
+    if (topBullied && (topBullied.stats.bullied || 0) > 0) awards.push(`💀 Most Bullied: ${topBullied.name}`);
+    const topTaunts = [...finished].sort((a, b) => (b.stats.taunts || 0) - (a.stats.taunts || 0))[0];
+    if (topTaunts && (topTaunts.stats.taunts || 0) > 0) awards.push(`🗣️ Trash Talker: ${topTaunts.name}`);
+
+    awards.forEach((txt) => {
+      const chip = document.createElement("span");
+      chip.className = "award-chip";
+      chip.textContent = txt;
+      ui.endAwards.appendChild(chip);
+    });
+  }
+
   function renderLeaderboard(rows) {
     ui.endBoard.textContent = "";
     const myId = MicroNet.getId() || "local";
@@ -350,6 +533,7 @@
       div.append(left, right);
       ui.endBoard.appendChild(div);
     });
+    renderAwards(rows);
   }
 
   function getSpectatableRacers() {
@@ -450,6 +634,7 @@
       id: s.id,
       name: s.label,
       color: s.color,
+      stats: s.stats,
       status: "finished",
       time: s.finished ? s.finishTime : elapsed + Math.max(0.05, (track.egg.x - s.x) / 260)
     }));
@@ -490,6 +675,7 @@
         ui.countdown.classList.add("final-3");
         ui.bigCount.textContent = "GO!";
         ui.countdownBar.style.width = "0%";
+        ui.emoteBar.classList.remove("hidden");
         BioAudio.beep(true);
         goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
@@ -503,9 +689,41 @@
     elapsed += dt;
     if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
 
-    // Patrolling macrophages (deterministic from elapsed time so all clients match!)
+    // Deterministic Mid-Race Chaos Events every 12 seconds (all friends get the exact same event!)
+    const chaosTypes = [
+      ["caffeine", "☕ CAFFEINE RUSH! HYPER-SPEED + INFINITE ATP!"],
+      ["wave", "🌊 TURBO TIDAL WAVE! SURF THE CURRENT!"],
+      ["stampede", "🦠 IMMUNE STAMPEDE! WATCH OUT FOR HYPER WBCs!"]
+    ];
+    const slot = Math.floor(elapsed / 12);
+    const inSlot = elapsed % 12;
+    if (slot >= 1 && inSlot < 5.5) {
+      const pick = chaosTypes[(track.seed + slot) % chaosTypes.length];
+      activeChaosEvent = pick[0];
+      if (slot !== lastChaosSlot) {
+        lastChaosSlot = slot;
+        ui.chaosBanner.textContent = pick[1];
+        ui.chaosBanner.classList.remove("hidden");
+        BioAudio.chaosEvent();
+      }
+    } else if (activeChaosEvent) {
+      activeChaosEvent = null;
+      ui.chaosBanner.classList.add("hidden");
+    }
+
+    // Patrolling macrophages (speed up wildly during IMMUNE STAMPEDE!)
+    const wbcMult = activeChaosEvent === "stampede" ? 2.15 : 1.0;
     for (const w of track.wbcs) {
-      w.y = w.baseY + Math.sin(elapsed * w.spd + w.ph) * w.amp;
+      w.y = w.baseY + Math.sin(elapsed * w.spd * wbcMult + w.ph) * w.amp;
+    }
+
+    // Mega-Macrophage Boss patrolling in front of the Egg
+    if (track.boss) {
+      if (track.boss.stunTimer > 0) {
+        track.boss.stunTimer = Math.max(0, track.boss.stunTimer - dt);
+      } else {
+        track.boss.y = track.boss.baseY + Math.sin(elapsed * track.boss.spd + track.boss.ph) * track.boss.amp;
+      }
     }
 
     let firstFinisher = null;
@@ -539,8 +757,9 @@
         if (!firstFinisher) firstFinisher = s;
         if (s.isPlayer) {
           playerJustFinished = true;
+          ui.emoteBar.classList.add("hidden");
           if (isMultiplayer) {
-            MicroNet.send({ t: "done", time: elapsed });
+            MicroNet.send({ t: "done", time: elapsed, stats: s.stats });
           }
         }
       }
@@ -611,6 +830,19 @@
         });
       }
 
+      // Check if rocket blasts the Mega-Macrophage Boss (stuns it for 4s!)
+      if (track.boss && track.boss.stunTimer <= 0) {
+        const bdx = track.boss.x - rk.x, bdy = track.boss.y - rk.y;
+        if (bdx * bdx + bdy * bdy < (track.boss.r + 14) * (track.boss.r + 14)) {
+          rockets.splice(i, 1);
+          track.boss.stunTimer = 4.2;
+          burst(track.boss.x, track.boss.y, "#ffd166", 28);
+          BioAudio.boing();
+          addCallout(track.boss.x, track.boss.y - 54, "💫 BOSS BONKED! GO GO GO!", "#ffd166");
+          continue;
+        }
+      }
+
       // Check impact against target (or any rival in path)
       let hitSwimmer = null;
       for (const s of swimmers) {
@@ -633,14 +865,66 @@
           }
         } else if (hitSwimmer.turboTimer <= 0) {
           hitSwimmer.stunTimer = 2.6;
-          hitSwimmer.vx = Math.min(hitSwimmer.vx, 95);
+          hitSwimmer.triggerSpinOut(1.8);
+          hitSwimmer.vx = Math.min(hitSwimmer.vx, 85);
+          hitSwimmer.stats.bullied++;
+          const shooterObj = swimmers.find((s) => s.id === rk.ownerId);
+          if (shooterObj) shooterObj.stats.hits++;
           if (hitSwimmer.isPlayer || rk.ownerId === player.id) {
             BioAudio.rocketHit();
+            BioAudio.whistle();
             if (hitSwimmer.isPlayer) shakeMag = Math.max(shakeMag, 12);
-            addCallout(hitSwimmer.x, hitSwimmer.y - 22, hitSwimmer.isPlayer ? "🚀 HIT! SLOWED!" : "💥 DIRECT HIT!", "#ff5e3a");
+            const quips = ["🚀 OOF! SPINOUT!", "🚀 BONKED!", "🚀 MY TAIL!!"];
+            addCallout(
+              hitSwimmer.x, hitSwimmer.y - 24,
+              hitSwimmer.isPlayer ? quips[Math.floor(Math.random() * quips.length)] : "💥 DIRECT HIT!",
+              "#ff5e3a"
+            );
           }
         }
       }
+    }
+
+    // Update Dropped Slime Mines (sticky sabotage traps!)
+    for (let i = mines.length - 1; i >= 0; i--) {
+      const m = mines[i];
+      m.life -= dt;
+      if (m.armedIn > 0) m.armedIn -= dt;
+      if (m.life <= 0) { mines.splice(i, 1); continue; }
+      if (m.armedIn > 0) continue;
+      for (const s of swimmers) {
+        if (s.finished || s.turboTimer > 0) continue;
+        if (s.id === m.ownerId && m.life > 14.5) continue;
+        const dx = s.x - m.x, dy = s.y - m.y;
+        if (dx * dx + dy * dy < (s.r + m.r) * (s.r + m.r)) {
+          mines.splice(i, 1);
+          burst(m.x, m.y, "#b7f554", 18);
+          if (s.shieldTimer > 0) {
+            s.shieldTimer = 0;
+            if (s.isPlayer) { BioAudio.shieldBreak(); addCallout(s.x, s.y - 20, "SHIELDED SLIME!", "#38ef7d"); }
+          } else {
+            s.stunTimer = Math.max(s.stunTimer, 2.0);
+            s.triggerSpinOut(1.35);
+            s.vx = Math.min(s.vx, 90);
+            s.stats.mucus++;
+            s.stats.bullied++;
+            const ownerObj = swimmers.find((o) => o.id === m.ownerId);
+            if (ownerObj && ownerObj !== s) ownerObj.stats.hits++;
+            if (s.isPlayer) {
+              BioAudio.boing();
+              shakeMag = Math.max(shakeMag, 8);
+              addCallout(s.x, s.y - 22, "🟢 SLIMED!!", "#b7f554");
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // Decay Yoink / Dizzy tether beams
+    for (let i = beams.length - 1; i >= 0; i--) {
+      beams[i].life -= dt;
+      if (beams[i].life <= 0) beams.splice(i, 1);
     }
 
     // Particles & callouts
@@ -664,8 +948,10 @@
       ui.rank.textContent = `Rank: ${rank} / ${swimmers.length}`;
       ui.time.textContent = `${elapsed.toFixed(1)}s`;
       ui.stamina.style.width = `${player.stamina.toFixed(0)}%`;
-      if (player.rockets > 0) {
-        ui.rocketPill.textContent = `🚀 x${player.rockets} [Click/Space/R]`;
+      if (player.items.length > 0) {
+        const nextKind = player.items[0];
+        const extra = player.items.length > 1 ? ` +1` : "";
+        ui.rocketPill.textContent = `${GADGET_LABELS[nextKind] || "🚀"}${extra} [Click/Space/R]`;
         ui.rocketPill.classList.remove("hidden");
       } else {
         ui.rocketPill.classList.add("hidden");
@@ -793,6 +1079,28 @@
       ctx.drawImage(tex.wbc, wx - size / 2, w.y - size / 2, size, size);
     }
 
+    // Dropped Slime Mines (pulsing green traps!)
+    for (const m of mines) {
+      const mx = m.x - rCamX;
+      if (mx < -60 || mx > W + 60) continue;
+      const sz = m.r * 2.3 * (1 + Math.sin(elapsed * 8) * 0.06);
+      ctx.drawImage(tex.mucus, mx - sz / 2, m.y - sz / 2, sz, sz);
+      ctx.strokeStyle = "rgba(215, 255, 90, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(mx, m.y, m.r * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Mega-Macrophage Final Gatekeeper Boss right before the Egg!
+    if (track.boss) {
+      const bx = track.boss.x - rCamX;
+      if (bx > -120 && bx < W + 120) {
+        const bSpr = track.boss.stunTimer > 0 ? tex.bossStun : tex.boss;
+        ctx.drawImage(bSpr, bx - 90, track.boss.y - 90, 180, 180);
+      }
+    }
+
     // Finish Goal: High-Definition Glowing Egg (Ovum)
     const ex = track.egg.x - rCamX;
     if (ex > -160 && ex < W + 200) {
@@ -813,14 +1121,29 @@
     for (const s of swimmers) if (s.isRemote) s.draw(ctx, rCamX, W, tex, alpha);
     if (player) player.draw(ctx, rCamX, W, tex, alpha);
 
-    // Target lock-on reticle when holding a Homing Rocket!
-    if (player && player.rockets > 0 && state === "playing") {
-      const lock = findNearestTarget(player);
+    // Yoink / Dizzy Tether Beams
+    for (const bm of beams) {
+      if (!bm.from || !bm.to) continue;
+      ctx.strokeStyle = bm.color;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = Math.max(0, bm.life * 1.5);
+      ctx.beginPath();
+      ctx.moveTo(bm.from.x - rCamX, bm.from.y);
+      ctx.lineTo(bm.to.x - rCamX, bm.to.y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Target lock-on reticle when holding a Rocket, Yoink, or Dizzy gadget!
+    if (player && player.items.length > 0 && state === "playing") {
+      const activeKind = player.items[0];
+      const lock = activeKind === "yoink" ? findLeader(player)
+        : (activeKind === "rocket" || activeKind === "dizzy") ? findNearestTarget(player) : null;
       if (lock) {
         const lx = (lock.prevX + (lock.x - lock.prevX) * alpha) - rCamX;
         const ly = lock.prevY + (lock.y - lock.prevY) * alpha;
         if (lx > -20 && lx < W + 20) {
-          ctx.strokeStyle = "#ff5e3a";
+          ctx.strokeStyle = activeKind === "yoink" ? "#60a5fa" : activeKind === "dizzy" ? "#c084fc" : "#ff5e3a";
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(lx, ly, 17, 0, Math.PI * 2);
@@ -1083,9 +1406,34 @@
 
   MicroNet.on("rocket", (msg) => {
     if (state !== "playing" && state !== "spectating" && state !== "ended") return;
-    const fakeShooter = { id: msg.ownerId, x: msg.x, y: msg.y, isPlayer: false };
+    const fakeShooter = remoteMap[msg.ownerId] || { id: msg.ownerId, x: msg.x, y: msg.y, isPlayer: false };
     spawnRocket(fakeShooter, msg.targetId, true);
     BioAudio.rocketLaunch();
+  });
+
+  MicroNet.on("mine", (msg) => {
+    if (state !== "playing" && state !== "spectating" && state !== "ended") return;
+    dropSlimeMine({ id: msg.ownerId, isPlayer: false }, msg.x, msg.y, true);
+  });
+
+  MicroNet.on("yoink", (msg) => {
+    if (state !== "playing" && state !== "spectating" && state !== "ended") return;
+    const shooter = remoteMap[msg.ownerId] || { id: msg.ownerId, x: 0, y: 270, isPlayer: false };
+    triggerLeaderYoink(shooter, msg.targetId, true);
+  });
+
+  MicroNet.on("dizzy", (msg) => {
+    if (state !== "playing" && state !== "spectating" && state !== "ended") return;
+    const shooter = remoteMap[msg.ownerId] || { id: msg.ownerId, x: 0, y: 270, isPlayer: false };
+    triggerDizzyCloud(shooter, msg.targetId, true);
+  });
+
+  MicroNet.on("emote", (msg) => {
+    const sw = remoteMap[msg.ownerId];
+    if (sw && EMOTES[msg.idx]) {
+      sw.showEmote(EMOTES[msg.idx]);
+      BioAudio.emote();
+    }
   });
 
   MicroNet.on("fin", ({ results }) => {
@@ -1123,18 +1471,30 @@
     }
   });
 
-  function tryFireRocket() {
-    if (state === "playing" && player && player.rockets > 0) {
-      player.rockets--;
-      spawnRocket(player, null, false);
+  function tryUseActiveGadget() {
+    if (state === "playing" && player && player.items.length > 0) {
+      const kind = player.items.shift();
+      useGadget(player, kind);
       return true;
     }
     return false;
   }
 
+  function triggerEmote(idx) {
+    if ((state !== "playing" && state !== "spectating") || !player || !EMOTES[idx]) return;
+    player.showEmote(EMOTES[idx]);
+    player.stats.taunts++;
+    BioAudio.emote();
+    if (isMultiplayer) MicroNet.send({ t: "emote", idx });
+  }
+
   // ---- UI & Keyboard Bindings ----
   canvas.addEventListener("mousedown", (e) => {
-    if (e.button === 0) tryFireRocket();
+    if (e.button === 0) tryUseActiveGadget();
+  });
+
+  ui.emoteBar.querySelectorAll(".emote-btn").forEach((btn) => {
+    btn.onclick = () => triggerEmote(Number(btn.dataset.emote));
   });
 
   window.addEventListener("keydown", (e) => {
@@ -1142,7 +1502,10 @@
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
     if ((e.code === "KeyR" || e.code === "Space") && !e.repeat) {
-      tryFireRocket();
+      tryUseActiveGadget();
+    }
+    if (!e.repeat && ["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code)) {
+      triggerEmote(Number(e.code.slice(-1)) - 1);
     }
     if (state === "spectating" && !e.repeat) {
       if (e.code === "ArrowLeft" || e.code === "KeyA") cycleSpectate(-1);
