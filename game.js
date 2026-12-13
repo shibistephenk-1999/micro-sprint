@@ -45,6 +45,7 @@
     time: document.getElementById("hud-time"),
     fpsBtn: document.getElementById("btn-fps-cap"),
     net: document.getElementById("hud-net"),
+    rocketPill: document.getElementById("hud-rocket"),
     stamina: document.getElementById("stamina-p1"),
     countdown: document.getElementById("countdown-banner"),
     countdownNum: document.getElementById("countdown-num"),
@@ -105,6 +106,7 @@
   let swimmers = [];
   let remoteMap = {};
   let player = null;
+  let rockets = [];
   let particles = [];
   let callouts = [];
   let camX = 0;
@@ -162,10 +164,60 @@
     callouts.push({ x, y, text, color, life: 0.9 });
   }
 
+  function findNearestTarget(shooter) {
+    let bestAhead = null, bestAheadDist = Infinity;
+    let bestAny = null, bestAnyDist = Infinity;
+    for (const s of swimmers) {
+      if (s === shooter || s.finished) continue;
+      const dx = s.x - shooter.x;
+      const dy = s.y - shooter.y;
+      const d = Math.hypot(dx, dy);
+      if (dx > -10 && d < bestAheadDist) {
+        bestAhead = s;
+        bestAheadDist = d;
+      }
+      if (d < bestAnyDist) {
+        bestAny = s;
+        bestAnyDist = d;
+      }
+    }
+    return bestAhead || bestAny;
+  }
+
+  function spawnRocket(shooter, explicitTargetId, fromNetwork = false) {
+    let target = null;
+    if (explicitTargetId) {
+      target = swimmers.find((s) => s.id === explicitTargetId && !s.finished) || null;
+    }
+    if (!target) target = findNearestTarget(shooter);
+    if (!target) return;
+
+    rockets.push({
+      ownerId: shooter ? shooter.id : "remote",
+      x: (shooter ? shooter.x : 0) + 14,
+      y: shooter ? shooter.y : 270,
+      prevX: (shooter ? shooter.x : 0) + 14,
+      prevY: shooter ? shooter.y : 270,
+      vx: 360,
+      vy: 0,
+      target,
+      life: 4.5
+    });
+
+    if (shooter && shooter.isPlayer) {
+      BioAudio.rocketLaunch();
+      addCallout(shooter.x, shooter.y - 22, `🚀 LOCKED: ${target.label}!`, "#ff7b54");
+      if (isMultiplayer && !fromNetwork) {
+        MicroNet.send({ t: "rocket", x: Math.round(shooter.x), y: Math.round(shooter.y), targetId: target.id });
+      }
+    }
+  }
+
   const eventsApi = {
     get isMultiplayer() { return isMultiplayer; },
     burst,
     callout: addCallout,
+    spawnRocket,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); }
   };
 
@@ -174,6 +226,7 @@
     track = generateTrack(seed, trackLength, H);
     swimmers = [];
     remoteMap = {};
+    rockets = [];
     particles = [];
     callouts = [];
     serverResults = [];
@@ -426,6 +479,78 @@
     const desiredCam = Math.max(0, Math.min(Math.max(0, track.length - W + 220), player.x - W * 0.28));
     camX += (desiredCam - camX) * (1 - Math.exp(-14 * dt));
 
+    // Update Homing Rockets (curves smoothly toward locked nearest rival!)
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const rk = rockets[i];
+      rk.prevX = rk.x;
+      rk.prevY = rk.y;
+      rk.life -= dt;
+      if (rk.life <= 0) {
+        rockets.splice(i, 1);
+        continue;
+      }
+      if (!rk.target || rk.target.finished) {
+        rk.target = findNearestTarget({ id: rk.ownerId, x: rk.x, y: rk.y });
+      }
+      const spd = 490;
+      if (rk.target) {
+        const dx = rk.target.x - rk.x;
+        const dy = rk.target.y - rk.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const dvx = (dx / dist) * spd;
+        const dvy = (dy / dist) * spd;
+        const turn = 1 - Math.exp(-11 * dt);
+        rk.vx += (dvx - rk.vx) * turn;
+        rk.vy += (dvy - rk.vy) * turn;
+      }
+      rk.x += rk.vx * dt;
+      rk.y += rk.vy * dt;
+
+      // Fiery exhaust smoke particle
+      if (Math.random() < 0.55) {
+        particles.push({
+          x: rk.x - 8,
+          y: rk.y + (Math.random() - 0.5) * 4,
+          vx: -rk.vx * 0.15,
+          vy: (Math.random() - 0.5) * 30,
+          life: 0.28,
+          r: 2.4,
+          color: Math.random() < 0.5 ? "#ff9f43" : "#ff5e3a"
+        });
+      }
+
+      // Check impact against target (or any rival in path)
+      let hitSwimmer = null;
+      for (const s of swimmers) {
+        if (s.id === rk.ownerId || s.finished) continue;
+        const dx = s.x - rk.x, dy = s.y - rk.y;
+        if (dx * dx + dy * dy < (s.r + 11) * (s.r + 11)) {
+          hitSwimmer = s;
+          break;
+        }
+      }
+      if (hitSwimmer) {
+        rockets.splice(i, 1);
+        burst(rk.x, rk.y, "#ff5e3a", 22);
+        burst(rk.x, rk.y, "#ffd166", 12);
+        if (hitSwimmer.shieldTimer > 0) {
+          hitSwimmer.shieldTimer = 0;
+          if (hitSwimmer.isPlayer) {
+            BioAudio.shieldBreak();
+            addCallout(hitSwimmer.x, hitSwimmer.y - 22, "SHIELD BLOCKED ROCKET!", "#38ef7d");
+          }
+        } else if (hitSwimmer.turboTimer <= 0) {
+          hitSwimmer.stunTimer = 2.6;
+          hitSwimmer.vx = Math.min(hitSwimmer.vx, 95);
+          if (hitSwimmer.isPlayer || rk.ownerId === player.id) {
+            BioAudio.rocketHit();
+            if (hitSwimmer.isPlayer) shakeMag = Math.max(shakeMag, 12);
+            addCallout(hitSwimmer.x, hitSwimmer.y - 22, hitSwimmer.isPlayer ? "🚀 HIT! SLOWED!" : "💥 DIRECT HIT!", "#ff5e3a");
+          }
+        }
+      }
+    }
+
     // Particles & callouts
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
@@ -447,6 +572,12 @@
       ui.rank.textContent = `Rank: ${rank} / ${swimmers.length}`;
       ui.time.textContent = `${elapsed.toFixed(1)}s`;
       ui.stamina.style.width = `${player.stamina.toFixed(0)}%`;
+      if (player.rockets > 0) {
+        ui.rocketPill.textContent = `🚀 x${player.rockets} [R]`;
+        ui.rocketPill.classList.remove("hidden");
+      } else {
+        ui.rocketPill.classList.add("hidden");
+      }
       drawRadar();
     }
 
@@ -587,6 +718,56 @@
     for (const s of swimmers) if (!s.isPlayer && !s.isRemote) s.draw(ctx, rCamX, W, tex, alpha);
     for (const s of swimmers) if (s.isRemote) s.draw(ctx, rCamX, W, tex, alpha);
     if (player) player.draw(ctx, rCamX, W, tex, alpha);
+
+    // Target lock-on reticle when holding a Homing Rocket!
+    if (player && player.rockets > 0 && state === "playing") {
+      const lock = findNearestTarget(player);
+      if (lock) {
+        const lx = (lock.prevX + (lock.x - lock.prevX) * alpha) - rCamX;
+        const ly = lock.prevY + (lock.y - lock.prevY) * alpha;
+        if (lx > -20 && lx < W + 20) {
+          ctx.strokeStyle = "#ff5e3a";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 17, 0, Math.PI * 2);
+          ctx.moveTo(lx - 22, ly); ctx.lineTo(lx - 13, ly);
+          ctx.moveTo(lx + 13, ly); ctx.lineTo(lx + 22, ly);
+          ctx.moveTo(lx, ly - 22); ctx.lineTo(lx, ly - 13);
+          ctx.moveTo(lx, ly + 13); ctx.lineTo(lx, ly + 22);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Blazing Homing Rockets in flight
+    for (const rk of rockets) {
+      const rx = (rk.prevX + (rk.x - rk.prevX) * alpha) - rCamX;
+      const ry = rk.prevY + (rk.y - rk.prevY) * alpha;
+      if (rx < -40 || rx > W + 40) continue;
+      const ang = Math.atan2(rk.vy, rk.vx);
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.rotate(ang);
+      // Flame cone
+      ctx.fillStyle = "#ffd166";
+      ctx.beginPath();
+      ctx.moveTo(-10, -4); ctx.lineTo(-20 - Math.random() * 5, 0); ctx.lineTo(-10, 4);
+      ctx.closePath();
+      ctx.fill();
+      // Rocket body
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(12, 0); ctx.lineTo(2, -5); ctx.lineTo(-10, -4); ctx.lineTo(-10, 4); ctx.lineTo(2, 5);
+      ctx.closePath();
+      ctx.fill();
+      // Red nose cone & fins
+      ctx.fillStyle = "#ff4d30";
+      ctx.beginPath();
+      ctx.moveTo(13, 0); ctx.lineTo(4, -4.5); ctx.lineTo(4, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Particles
     for (const pt of particles) {
@@ -782,6 +963,13 @@
     }
   });
 
+  MicroNet.on("rocket", (msg) => {
+    if (state !== "playing") return;
+    const fakeShooter = { id: msg.ownerId, x: msg.x, y: msg.y, isPlayer: false };
+    spawnRocket(fakeShooter, msg.targetId, true);
+    BioAudio.rocketLaunch();
+  });
+
   MicroNet.on("fin", ({ results }) => {
     serverResults = results || [];
     // Only display / update the leaderboard if THIS player has already reached the Egg!
@@ -805,11 +993,10 @@
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
-    if (e.code === "KeyR") {
-      if (!isMultiplayer && (state === "playing" || state === "ended")) {
-        startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
-      } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
-        MicroNet.send({ t: "lobby" });
+    if (e.code === "KeyR" && !e.repeat) {
+      if (state === "playing" && player && player.rockets > 0) {
+        player.rockets--;
+        spawnRocket(player, null, false);
       }
     }
     if (e.code === "KeyF") {

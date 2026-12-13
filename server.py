@@ -423,6 +423,24 @@ async def handle_ws_message(client: Client, msg: dict):
             client.state = vals
         return
 
+    if t == "rocket" and client.room and client.room.phase == "racing":
+        # Broadcast homing rocket launch to everyone in the room
+        try:
+            rx = max(-500, min(25000, int(msg.get("x", 0))))
+            ry = max(0, min(600, int(msg.get("y", 270))))
+        except Exception:
+            return
+        target_id = str(msg.get("targetId", ""))[:24]
+        await client.room.broadcast({
+            "t": "rocket",
+            "ownerId": client.id,
+            "ownerName": client.name,
+            "x": rx,
+            "y": ry,
+            "targetId": target_id,
+        }, exclude_id=client.id)
+        return
+
     if t == "done" and client.room and client.room.phase == "racing":
         await client.room.record_finish(client, msg.get("time", 99.9))
         return

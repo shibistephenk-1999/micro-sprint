@@ -27,9 +27,10 @@
           <span class="stamina-lbl">ATP</span>
           <div class="stamina-bar"><div id="stamina-p1"></div></div>
         </div>
+        <span class="pill rocket-pill hidden" id="hud-rocket" title="Press R to fire Homing Rocket">🚀 x1 [R]</span>
         <button class="btn-sm" id="btn-guide" type="button" title="Controls & How to Play">? Guide</button>
         <button class="btn-sm" id="btn-full" type="button" title="Toggle Fullscreen (F)">⛶ F</button>
-        <button class="btn-sm" id="btn-restart" type="button" title="Restart / Back to Lobby (R)">↻ R</button>
+        <button class="btn-sm" id="btn-restart" type="button" title="Restart / Back to Lobby">↻ Restart</button>
         <button class="btn-sm" id="btn-mute" type="button" title="Toggle Sound (M)">🔊 M</button>
       </div>
     </header>
@@ -72,16 +73,21 @@
               <div class="b-caption">Steer freely up, down, forward &amp; brake</div>
               <div class="boost-key-row">
                 <kbd class="k-wide">SPACE</kbd> <span class="key-or">/</span> <kbd class="k-wide">SHIFT</kbd>
-                <span><b>Tail Boost</b> (uses ATP)</span>
+                <span><b>Tail Boost</b> (ATP)</span>
+              </div>
+              <div class="boost-key-row">
+                <kbd class="k-big k-rocket">R</kbd>
+                <span><b>Fire Homing Rocket</b> 🚀</span>
               </div>
             </div>
 
             <div class="b-panel b-grab">
               <div class="b-hdr c-green">✨ GRAB &amp; RIDE</div>
               <div class="item-list">
+                <div class="item-row"><span class="ico ico-rocket">🚀</span><div><b>Homing Rocket Launcher</b><small>Press R — chases nearest rival &amp; slows them!</small></div></div>
                 <div class="item-row"><span class="ico ico-cyan">»</span><div><b>Slipstream Rings &amp; Currents</b><small>Big speed burst forward</small></div></div>
                 <div class="item-row"><span class="ico ico-gold">+</span><div><b>ATP Energy Orbs</b><small>Refills your boost bar</small></div></div>
-                <div class="item-row"><span class="ico ico-green">S</span><div><b>Enzyme Shield</b><small>Blocks 1 hit &amp; ignores mucus</small></div></div>
+                <div class="item-row"><span class="ico ico-green">S</span><div><b>Enzyme Shield</b><small>Blocks 1 rocket / WBC hit &amp; mucus</small></div></div>
                 <div class="item-row"><span class="ico ico-pink">⚡</span><div><b>Turbo Surge</b><small>Super speed + phase through hazards</small></div></div>
               </div>
             </div>
@@ -99,7 +105,7 @@
           </div>
 
           <div class="briefing-footer">
-            <span class="shortcut-hint"><kbd>F</kbd> Fullscreen · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</span>
+            <span class="shortcut-hint"><kbd>R</kbd> Fire Rocket · <kbd>F</kbd> Fullscreen · <kbd>M</kbd> Mute</span>
             <button class="btn-skip hidden" id="btn-skip-cd" type="button">Skip Wait — Start Now →</button>
           </div>
         </div>
@@ -117,9 +123,9 @@
           </div>
 
           <div class="legend">
-            <span><b class="c-cyan">» Slipstream</b> Speed surge</span>
+            <span><b class="c-rocket">🚀 Rocket [R]</b> Homes &amp; slows rival</span>
             <span><b class="c-gold">+ ATP Orb</b> Refill boost</span>
-            <span><b class="c-green">S Shield</b> Blocks WBC & mucus</span>
+            <span><b class="c-green">S Shield</b> Blocks rockets &amp; WBCs</span>
             <span><b class="c-pink">⚡ Turbo</b> Phase super-speed</span>
           </div>
 
@@ -170,16 +176,18 @@
               <ul>
                 <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> — Steer smoothly in all directions</li>
                 <li><kbd>Space</kbd> or <kbd>Shift</kbd> — <b>Tail Boost</b> (uses golden ATP bar)</li>
-                <li><kbd>F</kbd> — Fullscreen · <kbd>M</kbd> — Mute · <kbd>R</kbd> — Restart</li>
+                <li><kbd>R</kbd> — <b>Fire Homing Rocket 🚀</b> at the nearest rival</li>
+                <li><kbd>F</kbd> — Fullscreen · <kbd>M</kbd> — Mute</li>
               </ul>
             </section>
 
             <section class="guide-box grab-box">
               <h3>✨ What to Grab &amp; Ride</h3>
               <ul>
+                <li><b class="c-rocket">🚀 Homing Rocket Launcher</b> — Press <kbd>R</kbd> to lock onto nearest rival &amp; slow them down!</li>
                 <li><b class="c-cyan">» Slipstream Rings &amp; Current Tunnels</b> — Instant speed surge</li>
                 <li><b class="c-gold">+ ATP Orbs</b> — Refills your Tail Boost energy</li>
-                <li><b class="c-green">S Enzyme Shield</b> — Blocks 1 WBC hit &amp; glides through mucus</li>
+                <li><b class="c-green">S Enzyme Shield</b> — Blocks 1 rocket / WBC hit &amp; glides through mucus</li>
                 <li><b class="c-pink">⚡ Turbo Surge</b> — Super speed + phase right through hazards</li>
               </ul>
             </section>

@@ -43,6 +43,14 @@ const BioAudio = {
   ring() { this.tone(420, 0.22, "sine", 0.09, 2.1); },
   hit() { this.tone(130, 0.22, "sawtooth", 0.1, 0.42); },
   shieldBreak() { this.tone(520, 0.18, "triangle", 0.08, 0.5); },
+  rocketLaunch() {
+    this.tone(180, 0.28, "sawtooth", 0.09, 2.8);
+    this.tone(320, 0.18, "triangle", 0.06, 0.7);
+  },
+  rocketHit() {
+    this.tone(110, 0.32, "sawtooth", 0.12, 0.35);
+    this.tone(75, 0.28, "square", 0.08, 0.5);
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -62,12 +70,15 @@ class Swimmer {
     this.vx = 180;
     this.vy = 0;
     this.r = this.isPlayer || this.isRemote ? 9 : 7;
-    this.baseSpeed = this.isPlayer ? 268 : 238 + (opts.aiVariance || 0) * 52;
+    // Balanced, tactical racing pace (easier to read, dodge, and use rockets!)
+    this.baseSpeed = this.isPlayer ? 226 : 204 + (opts.aiVariance || 0) * 44;
     this.stamina = 100;
     this.boosting = false;
     this.boostTimer = 0;
     this.turboTimer = 0;
     this.shieldTimer = 0;
+    this.stunTimer = 0; // Slowed after getting hit by a Homing Rocket!
+    this.rockets = 0;
     this.drafting = false;
     this.slowed = false;
     this.phase = (opts.phase || 0) * Math.PI * 2;
@@ -173,6 +184,7 @@ class Swimmer {
     if (this.boostTimer > 0) this.boostTimer -= dt;
     if (this.turboTimer > 0) this.turboTimer -= dt;
     if (this.shieldTimer > 0) this.shieldTimer -= dt;
+    if (this.stunTimer > 0) this.stunTimer -= dt;
 
     // Drafting behind another racer (slipstream bonus!)
     this.drafting = false;
@@ -208,15 +220,16 @@ class Swimmer {
     }
 
     const mult =
-      (this.boosting ? 1.46 : 1) *
-      (this.boostTimer > 0 ? 1.52 : 1) *
-      (this.turboTimer > 0 ? 1.65 : 1) *
+      (this.boosting ? 1.44 : 1) *
+      (this.boostTimer > 0 ? 1.46 : 1) *
+      (this.turboTimer > 0 ? 1.58 : 1) *
       (this.drafting ? 1.12 : 1) *
-      (this.slowed ? 0.52 : 1);
+      (this.slowed ? 0.54 : 1) *
+      (this.stunTimer > 0 ? 0.42 : 1);
 
     const targetVx =
-      (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.44) : this.baseSpeed) * mult + currentPushX;
-    const targetVy = ay * (this.isPlayer ? 330 : 225) * (this.slowed ? 0.65 : 1);
+      (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.42) : this.baseSpeed) * mult + currentPushX * 0.85;
+    const targetVy = ay * (this.isPlayer ? 295 : 200) * (this.slowed ? 0.65 : 1) * (this.stunTimer > 0 ? 0.65 : 1);
 
     // Frame-rate independent exponential smoothing (silky fluid at both 60 & 120 FPS!)
     const accelX = this.isPlayer ? 12.0 : 6.5;
@@ -230,8 +243,8 @@ class Swimmer {
     for (const ring of track.rings) {
       const dx = this.x - ring.x, dy = this.y - ring.y;
       if (dx * dx + dy * dy < (ring.r + this.r) * (ring.r + this.r) && this.boostTimer <= 0.25) {
-        this.boostTimer = 0.9;
-        this.vx = Math.max(this.vx, 450);
+        this.boostTimer = 0.85;
+        this.vx = Math.max(this.vx, 375);
         if (this.isPlayer) {
           BioAudio.ring();
           events.callout(this.x, this.y - 20, "SLIPSTREAM!", "#5ef2ff");
@@ -240,7 +253,7 @@ class Swimmer {
       }
     }
 
-    // Power-ups (ATP, Shield, Turbo)
+    // Power-ups (ATP, Shield, Turbo, Homing Rocket Launcher)
     for (const orb of track.orbs) {
       if (orb.taken) continue;
       const dx = this.x - orb.x, dy = this.y - orb.y;
@@ -260,12 +273,22 @@ class Swimmer {
             events.callout(this.x, this.y - 18, "SHIELD!", "#38ef7d");
           }
         } else if (orb.kind === "turbo") {
-          this.turboTimer = 2.1;
+          this.turboTimer = 2.0;
           this.stamina = Math.min(100, this.stamina + 30);
           if (this.isPlayer) {
             BioAudio.turbo();
             events.callout(this.x, this.y - 18, "TURBO!", "#ff4fd8");
             events.burst(orb.x, orb.y, "#ff4fd8", 16);
+          }
+        } else if (orb.kind === "rocket") {
+          if (this.isPlayer) {
+            this.rockets = Math.min(2, this.rockets + 1);
+            BioAudio.orb();
+            events.callout(this.x, this.y - 20, "🚀 ROCKET! [R]", "#ff7b54");
+            events.burst(orb.x, orb.y, "#ff5e3a", 14);
+          } else if (!events.isMultiplayer && Math.random() < 0.35) {
+            // AI occasionally fires a rocket in solo mode to keep races exciting!
+            events.spawnRocket(this, null);
           }
         }
       }
@@ -406,6 +429,17 @@ class Swimmer {
       ctx.stroke();
     }
 
+    // Rocket-stunned dizzy ring
+    if (this.stunTimer > 0) {
+      ctx.strokeStyle = "rgba(255, 94, 58, 0.92)";
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r * 2.1, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // Cached-width nameplate (zero per-frame measureText!)
     if (isHuman) {
       ctx.rotate(-angle);
@@ -451,10 +485,10 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     if (rand() < 0.46) {
       rings.push({ x: x + 38, y: 92 + rand() * (H - 184), r: 26 });
     }
-    if (rand() < 0.62) {
+    if (rand() < 0.66) {
       const pRoll = rand();
-      const kind = pRoll < 0.66 ? "atp" : pRoll < 0.85 ? "shield" : "turbo";
-      orbs.push({ x: x + 145, y: 84 + rand() * (H - 168), r: 12, kind, taken: false });
+      const kind = pRoll < 0.46 ? "atp" : pRoll < 0.68 ? "rocket" : pRoll < 0.85 ? "shield" : "turbo";
+      orbs.push({ x: x + 145, y: 84 + rand() * (H - 168), r: 13, kind, taken: false });
     }
     if (rand() < 0.24) {
       currents.push({

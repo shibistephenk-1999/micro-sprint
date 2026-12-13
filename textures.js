@@ -253,9 +253,10 @@ const BioTextures = (() => {
     const S = 52, cx = S / 2, cy = S / 2;
     const [c, ctx] = makeCanvas(S, S);
     const palette = {
-      atp: ["#fff5b8", "#ffd166", "rgba(255, 209, 102, 0)", "⚡"],
-      shield: ["#d6ffff", "#38ef7d", "rgba(56, 239, 125, 0)", "🛡"],
-      turbo: ["#ffd6ff", "#ff4fd8", "rgba(255, 79, 216, 0)", "★"]
+      atp: ["#fff5b8", "#ffd166", "rgba(255, 209, 102, 0)", "+"],
+      shield: ["#d6ffff", "#38ef7d", "rgba(56, 239, 125, 0)", "S"],
+      turbo: ["#ffd6ff", "#ff4fd8", "rgba(255, 79, 216, 0)", "⚡"],
+      rocket: ["#ffe4c4", "#ff5e3a", "rgba(255, 94, 58, 0)", "🚀"]
     }[kind];
 
     const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, 24);
@@ -267,17 +268,17 @@ const BioTextures = (() => {
     ctx.arc(cx, cy, 24, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.fillStyle = "#081722";
-    ctx.font = "bold 12px system-ui";
+    ctx.font = kind === "rocket" ? "13px system-ui" : "bold 12px system-ui";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(kind === "atp" ? "+" : kind === "shield" ? "S" : "⚡", cx, cy + 0.5);
+    ctx.fillText(palette[3], cx, cy + 0.5);
     return c;
   }
 
@@ -332,6 +333,7 @@ const BioTextures = (() => {
     cache.atp = buildPowerupSprite("atp");
     cache.shield = buildPowerupSprite("shield");
     cache.turbo = buildPowerupSprite("turbo");
+    cache.rocket = buildPowerupSprite("rocket");
     cache.ring = buildRingSprite();
     cache.glowCyan = buildSwimmerGlow("rgba(94, 242, 255, 0.42)");
     cache.glowTurbo = buildSwimmerGlow("rgba(255, 79, 216, 0.58)");
