@@ -196,14 +196,23 @@
     };
   }
 
+  function safeColor(c) {
+    return /^#[0-9a-fA-F]{6}$/.test(c || "") ? c : "#eaf8ff";
+  }
+
   function renderLeaderboard(rows) {
-    ui.endBoard.innerHTML = "";
+    ui.endBoard.textContent = "";
     const myId = MicroNet.getId() || "local";
     rows.slice(0, 6).forEach((r, i) => {
       const div = document.createElement("div");
       div.className = "lb-row" + (r.id === myId ? " me" : "");
       const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
-      div.innerHTML = `<span><b style="color:${r.color || '#eaf8ff'}">${medal} ${r.name}</b></span><span>${r.time ? r.time.toFixed(2) + "s" : "Racing..."}</span>`;
+      const left = document.createElement("b");
+      left.style.color = safeColor(r.color);
+      left.textContent = `${medal} ${r.name}`;
+      const right = document.createElement("span");
+      right.textContent = r.time ? `${r.time.toFixed(2)}s` : "Racing...";
+      div.append(left, right);
       ui.endBoard.appendChild(div);
     });
   }
@@ -630,11 +639,22 @@
     ui.btnLobbyStart.classList.toggle("hidden", !isHost);
     ui.waitHost.classList.toggle("hidden", isHost);
 
-    ui.lobbyRoster.innerHTML = "";
+    ui.lobbyRoster.textContent = "";
     room.players.forEach((p) => {
       const el = document.createElement("div");
       el.className = "roster-item";
-      el.innerHTML = `<span class="dot" style="background:${p.color}"></span><span>${p.name}</span>${p.isHost ? '<span class="host-crown">★ Host</span>' : ""}`;
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = safeColor(p.color);
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = p.name;
+      el.append(dot, nameSpan);
+      if (p.isHost) {
+        const crown = document.createElement("span");
+        crown.className = "host-crown";
+        crown.textContent = "★ Host";
+        el.appendChild(crown);
+      }
       ui.lobbyRoster.appendChild(el);
     });
   });

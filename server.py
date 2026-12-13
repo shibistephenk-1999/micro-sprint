@@ -7,10 +7,13 @@ Works locally (`python server.py`) and on Render/Railway/Fly.io (uses PORT env v
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
+import math
 import mimetypes
 import os
 import random
+import re
 import string
 import struct
 import time
@@ -18,6 +21,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_CLIENTS = 120
+MAX_ROOMS = 40
+SEC_HEADERS = (
+    "X-Content-Type-Options: nosniff\r\n"
+    "X-Frame-Options: DENY\r\n"
+    "Referrer-Policy: no-referrer\r\n"
+    "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;\r\n"
+)
 ALLOWED_FILES = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -86,6 +98,10 @@ class Client:
         self.finished = False
         self.finish_time = None
         self.closed = False
+        self.failed_pw = 0
+        self.pw_lock_until = 0.0
+        self.msg_window_ts = time.monotonic()
+        self.msg_count = 0
 
     async def send(self, obj: dict):
         if self.closed:
@@ -248,23 +264,36 @@ class Room:
 
 
 async def handle_ws_message(client: Client, msg: dict):
+    # Basic per-connection rate limit (max 60 msgs/sec) to prevent spam/DoS
+    now = time.monotonic()
+    if now - client.msg_window_ts >= 1.0:
+        client.msg_window_ts = now
+        client.msg_count = 0
+    client.msg_count += 1
+    if client.msg_count > 60:
+        return
+
     t = msg.get("t")
     if t == "ping":
         await client.send({"t": "pong", "c": msg.get("c", 0)})
         return
 
     if t == "profile":
-        name = str(msg.get("name", "")).strip()[:16]
-        if name:
-            client.name = name
+        raw_name = str(msg.get("name", "")).strip()
+        clean_name = re.sub(r"[<>&\"'\r\n\t]", "", raw_name)[:16]
+        if clean_name:
+            client.name = clean_name
         color = str(msg.get("color", ""))
-        if color.startswith("#") and len(color) in (4, 7):
+        if HEX_COLOR_RE.match(color):
             client.color = color
         if client.room:
             await client.room.broadcast_lobby()
         return
 
     if t == "create":
+        if len(ROOMS) >= MAX_ROOMS:
+            await client.send({"t": "err", "msg": "Server room limit reached. Try again shortly."})
+            return
         if client.room:
             await client.room.remove_client(client.id)
         code = make_code()
@@ -277,15 +306,23 @@ async def handle_ws_message(client: Client, msg: dict):
         return
 
     if t == "join":
+        if now < client.pw_lock_until:
+            await client.send({"t": "err", "msg": "Too many wrong passwords. Please wait a few seconds."})
+            return
         code = str(msg.get("code", "")).strip().upper()
         pwd = str(msg.get("password", "")).strip()
         room = ROOMS.get(code)
         if not room:
             await client.send({"t": "err", "msg": f"Room '{code}' not found."})
             return
-        if room.password and pwd != room.password:
+        if room.password and not hmac.compare_digest(room.password, pwd):
+            client.failed_pw += 1
+            if client.failed_pw >= 5:
+                client.pw_lock_until = now + 20.0
+                client.failed_pw = 0
             await client.send({"t": "err", "needPassword": True, "code": code, "msg": "Incorrect or missing room password."})
             return
+        client.failed_pw = 0
         if room.phase == "racing":
             await client.send({"t": "err", "msg": f"Room '{code}' is currently mid-race. Try again shortly."})
             return
@@ -331,10 +368,16 @@ async def handle_ws_message(client: Client, msg: dict):
         return
 
     if t == "u" and client.room and client.room.phase == "racing":
-        # Compact player kinematics packet: [x, y, vx, vy, boost, shield]
+        # Compact validated player kinematics packet: [x, y, vx, vy, boost, shield]
         d = msg.get("d")
         if isinstance(d, list) and len(d) >= 4:
-            client.state = d[:6]
+            vals = []
+            for v in d[:6]:
+                if isinstance(v, (int, float)) and math.isfinite(v):
+                    vals.append(max(-2000, min(25000, int(v))))
+                else:
+                    return
+            client.state = vals
         return
 
     if t == "done" and client.room and client.room.phase == "racing":
@@ -365,6 +408,11 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
 
     # Check WebSocket upgrade
     if headers.get("upgrade", "").lower() == "websocket" and "sec-websocket-key" in headers:
+        if len(CLIENTS) >= MAX_CLIENTS:
+            writer.write(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+            writer.close()
+            return
         key = headers["sec-websocket-key"]
         accept = base64.b64encode(hashlib.sha1((key + WS_MAGIC).encode("utf-8")).digest()).decode("ascii")
         resp = (
@@ -437,6 +485,7 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
                 f"Content-Type: {ctype}\r\n"
                 f"Content-Length: {len(data)}\r\n"
                 "Cache-Control: no-cache\r\n"
+                f"{SEC_HEADERS}"
                 "Connection: close\r\n\r\n"
             ).encode("ascii")
             writer.write(head + (b"" if method == "HEAD" else data))
