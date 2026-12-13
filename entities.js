@@ -181,6 +181,11 @@ const BioAudio = {
   levelUp() {
     [440, 554, 659, 880, 1108].forEach((f, i) => setTimeout(() => this.tone(f, 0.2, "triangle", 0.09, 1.05), i * 65));
   },
+  angelHarp() {
+    [523, 659, 784, 988, 1175, 1318, 1568].forEach((f, i) =>
+      setTimeout(() => this.tone(f, 0.48, "sine", 0.08, 1.02), i * 85)
+    );
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -216,6 +221,7 @@ class Swimmer {
     this.inHospital = false; // Enters 3D Hospital Escape upon being born!
     this.onRoad = false; // Exits Hospital onto the 3D Highway Road Crossing!
     this.isKid = false; // Grows up into a Child on a Bicycle for Stage 5 Forward Traffic!
+    this.isOld = false; // Ages into a Senior with a Walking Cane for Stage 6 Golden Years -> Peaceful End!
     this.deadTimer = 0; // Ragdoll wipeout timer after getting hit by a car/truck!
     this.ragdollVy = 0;
     this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
@@ -469,7 +475,7 @@ class Swimmer {
       }
 
       // 5f. Stage 5 (3D Child on Bike): Weave around forward-moving cars & trucks ahead!
-      if (this.isKid && track.bikeTraffic && this.turboTimer <= 0) {
+      if (this.isKid && !this.isOld && track.bikeTraffic && this.turboTimer <= 0) {
         const tNow = events.elapsed || 0;
         const span = track.bikeSpan || 3600;
         const startB = track.bikeX + 240;
@@ -483,6 +489,16 @@ class Swimmer {
               const goRight = this.y < 140 ? 1 : (this.y > H - 140 ? -1 : (dy >= 0 ? -1 : 1));
               steerY += goRight * 4.8;
             }
+          }
+        }
+      }
+
+      // 5g. Stage 6 (3D Golden Years): Sidestep park benches & wandering pigeons!
+      if (this.isOld && track.benches && this.turboTimer <= 0) {
+        for (const b of track.benches) {
+          const dx = b.x - this.x, dy = b.y - this.y;
+          if (dx > -22 && dx < 210 && Math.abs(dy) < b.r + 44) {
+            steerY += (dy >= 0 ? -1 : 1) * 3.8;
           }
         }
       }
@@ -590,11 +606,13 @@ class Swimmer {
       (this.stunTimer > 0 ? 0.42 : 1) *
       chaosSpeedMult;
 
-    const bikeSpeedBonus = this.isKid ? 1.38 : 1.0;
+    const bikeSpeedBonus = this.isOld ? 0.78 : (this.isKid ? 1.38 : 1.0);
     const speedFactor = this.isPlayer
-      ? (this.isKid
-          ? (0.86 + ax * 0.36)
-          : (this.onRoad ? Math.max(-0.18, 0.48 + ax * 0.72) : (0.76 + ax * 0.42)))
+      ? (this.isOld
+          ? (0.76 + ax * 0.42)
+          : (this.isKid
+              ? (0.86 + ax * 0.36)
+              : (this.onRoad ? Math.max(-0.18, 0.48 + ax * 0.72) : (0.76 + ax * 0.42))))
       : 1;
     const targetVx =
       (this.baseSpeed * bikeSpeedBonus * speedFactor) * mult + currentPushX * 0.85 + chaosWavePush;
@@ -934,7 +952,7 @@ class Swimmer {
     }
 
     // Stage 5 (3D Child on Bike): Forward-moving Highway Traffic collisions!
-    if (this.isKid && track.bikeTraffic && this.turboTimer <= 0) {
+    if (this.isKid && !this.isOld && track.bikeTraffic && this.turboTimer <= 0) {
       const tNow = events.elapsed || 0;
       const span = track.bikeSpan || 3600;
       const startB = track.bikeX + 240;
@@ -980,6 +998,33 @@ class Swimmer {
       if (events.onEnterRoad) events.onEnterRoad(this);
     }
 
+    // Stage 6 (3D Golden Years): Park benches & wobbling collisions
+    if (this.isOld && track.benches && this.turboTimer <= 0) {
+      for (const b of track.benches) {
+        const dx = this.x - b.x, dy = this.y - b.y;
+        const distSq = dx * dx + dy * dy;
+        const minD = this.r + b.r;
+        if (distSq < minD * minD && distSq > 0.01) {
+          const d = Math.sqrt(distSq);
+          const nx = dx / d, ny = dy / d;
+          this.x = b.x + nx * (minD + 4);
+          this.y = b.y + ny * (minD + 4);
+          if (this.shieldTimer > 0) {
+            this.shieldTimer = 0;
+          } else {
+            this.vx = Math.min(this.vx, 70);
+            this.vy = ny * 220;
+            this.triggerSpinOut(0.75);
+            if (this.isPlayer) {
+              BioAudio.boing();
+              events.shake(6);
+              events.callout(this.x, this.y - 24, "👴 MY BACK!!", "#fbbf24");
+            }
+          }
+        }
+      }
+    }
+
     // Stage 5 Growth Spurt Checkpoint: Baby grows up into a Child on a Bicycle for Forward Traffic Rush!
     if (!this.isKid && track.bikeX && this.x >= track.bikeX) {
       this.isKid = true;
@@ -989,6 +1034,17 @@ class Swimmer {
       this.stamina = 100;
       this.boostTimer = 1.0;
       if (events.onGrowToKid) events.onGrowToKid(this);
+    }
+
+    // Stage 6 Golden Years Checkpoint: Grows Old (Age 80 -> 100) walking toward the Peaceful Pearly Gates!
+    if (!this.isOld && track.elderX && this.x >= track.elderX) {
+      this.isOld = true;
+      this.isKid = true;
+      this.onRoad = true;
+      this.inHospital = true;
+      this.isBaby = true;
+      this.stamina = 100;
+      if (events.onGrowOld) events.onGrowOld(this);
     }
 
     this.x += this.vx * dt;
@@ -1282,21 +1338,23 @@ class Swimmer {
   }
 }
 
-function generateTrack(seed = 4242, length = 16500, H = 540) {
+function generateTrack(seed = 4242, length = 18800, H = 540) {
   const rand = mulberry32(seed);
-  // Continuous 5-Stage Life Journey:
+  // Complete 6-Stage Life Journey:
   // Stage 1 (0 -> eggX): 2D Bio-Sprint to the Egg -> morph into a crawling baby!
   // Stage 2 (eggX -> hospitalX): 2D Delivery Canal Crawl to St. Sprint Hospital!
   // Stage 3 (hospitalX -> exitX): 3D Hospital Escape -> dodge Doctors, Stretchers & Head Nurse!
   // Stage 4 (exitX -> bikeX): 3D Cross-Traffic Highway -> dodge Cars & Trucks from LEFT (hit = respawn!)
-  // Stage 5 (bikeX -> finishX): 3D CHILD ON A BIKE -> weave past forward-moving traffic to the Finish!
-  const eggX = Math.round(length * 0.18);
-  const hospitalX = Math.round(length * 0.28);
-  const exitX = Math.round(length * 0.50);
-  const bikeX = Math.round(length * 0.72);
+  // Stage 5 (bikeX -> elderX): 3D CHILD ON A BIKE -> weave past forward-moving city traffic!
+  // Stage 6 (elderX -> finishX): 3D GOLDEN YEARS (Age 80->100) -> reach Pearly Gates & peacefully pass on!
+  const eggX = Math.round(length * 0.16);
+  const hospitalX = Math.round(length * 0.25);
+  const exitX = Math.round(length * 0.44);
+  const bikeX = Math.round(length * 0.63);
+  const elderX = Math.round(length * 0.85);
   const finishX = length;
   const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], cushions = [], bokeh = [];
-  const doctors = [], stretchers = [], puddles = [], roadLanes = [], bikeTraffic = [];
+  const doctors = [], stretchers = [], puddles = [], roadLanes = [], bikeTraffic = [], benches = [];
 
   // Stage 1 obstacles & gadgets (0 -> eggX - 360)
   for (let x = 520; x < eggX - 360; x += 225) {
@@ -1479,9 +1537,9 @@ function generateTrack(seed = 4242, length = 16500, H = 540) {
     laneIdx++;
   }
 
-  // Stage 5: 3D CHILD ON A BIKE — 4-LANE FORWARD CITY HIGHWAY TRAFFIC (bikeX + 240 -> finishX - 220)!
+  // Stage 5: 3D CHILD ON A BIKE — 4-LANE FORWARD CITY HIGHWAY TRAFFIC (bikeX + 240 -> elderX - 220)!
   // Vehicles drive FORWARD in 4 lanes so you dodge, weave & overtake them on your bicycle!
-  const bikeSpan = Math.max(1200, (finishX - 220) - (bikeX + 240));
+  const bikeSpan = Math.max(1200, (elderX - 220) - (bikeX + 240));
   const bikeLaneYs = [102, 214, 326, 438];
   const bikeLaneSpeeds = [112, 138, 126, 102];
   for (let li = 0; li < 4; li++) {
@@ -1507,7 +1565,7 @@ function generateTrack(seed = 4242, length = 16500, H = 540) {
     }
   }
   // Turbo floor pads & helmet shields / gadgets along the 4-lane bike highway!
-  for (let x = bikeX + 320; x < finishX - 260; x += 310) {
+  for (let x = bikeX + 320; x < elderX - 240; x += 310) {
     if (rand() < 0.52) {
       rings.push({ x, y: bikeLaneYs[Math.floor(rand() * 4)], r: 30 });
     }
@@ -1519,6 +1577,29 @@ function generateTrack(seed = 4242, length = 16500, H = 540) {
         pRoll < 0.72 ? "rocket" :
         pRoll < 0.86 ? "yoink" : "mine";
       orbs.push({ x: x + 155, y: bikeLaneYs[Math.floor(rand() * 4)], r: 16, kind, taken: false });
+    }
+  }
+
+  // Stage 6: 3D GOLDEN YEARS SUNSET PARK (elderX + 220 -> finishX - 220) -> Peaceful Age 100 Finale!
+  for (let x = elderX + 220; x < finishX - 220; x += 250) {
+    if (rand() < 0.68) {
+      benches.push({
+        x: x + rand() * 70,
+        y: 96 + rand() * (H - 192),
+        r: 24
+      });
+    }
+    if (rand() < 0.48) {
+      rings.push({ x: x + 120, y: 96 + rand() * (H - 192), r: 28 });
+    }
+    if (rand() < 0.55) {
+      orbs.push({
+        x: x + 145,
+        y: 96 + rand() * (H - 192),
+        r: 16,
+        kind: rand() < 0.5 ? "milk" : (rand() < 0.8 ? "teddy" : "rocket"),
+        taken: false
+      });
     }
   }
 
@@ -1555,9 +1636,9 @@ function generateTrack(seed = 4242, length = 16500, H = 540) {
   };
 
   return {
-    seed, length, eggX, hospitalX, exitX, medianX, bikeX, bikeSpan, finishX,
+    seed, length, eggX, hospitalX, exitX, medianX, bikeX, bikeSpan, elderX, finishX,
     egg: { x: eggX, y: H / 2, r: 66 },
     boss, hospitalBoss, mucus, wbcs, cushions, doctors, stretchers, puddles,
-    roadLanes, bikeTraffic, rings, orbs, currents, bokeh
+    roadLanes, bikeTraffic, benches, rings, orbs, currents, bokeh
   };
 }

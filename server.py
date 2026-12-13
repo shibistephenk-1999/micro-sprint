@@ -226,7 +226,7 @@ class Room:
         self.phase = "lobby"  # lobby | countdown | racing | finished
         self.ai_fill = public  # Private rooms are friends-only (no AI) by default!
         self.start_stage = "full"  # full | hospital | bike
-        self.track_length = 16500
+        self.track_length = 18800
         self.seed = random.randint(1000, 9999999)
         self.start_ts = 0.0
         self.results = []

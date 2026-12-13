@@ -151,9 +151,20 @@ const Hospital3D = (() => {
       cross: new THREE.MeshBasicMaterial({ map: crossTex }),
       ecg: new THREE.MeshBasicMaterial({ map: ecgTex }),
       exitSign: new THREE.MeshBasicMaterial({ map: signTex("EXIT →", "#16a34a", "#ffffff") }),
-      safeSign: new THREE.MeshBasicMaterial({ map: signTex("FINISH! WINNER!", "#16a34a", "#fef08a") }),
+      safeSign: new THREE.MeshBasicMaterial({ map: signTex("R.I.P. · AGE 100!", "#f59e0b", "#111827") }),
+      elderSign: new THREE.MeshBasicMaterial({ map: signTex("AGE 80+ GOLDEN YRS", "#d97706", "#fef3c7") }),
       bikeSign: new THREE.MeshBasicMaterial({ map: signTex("GROW UP! BIKE!", "#0284c7", "#fef08a") }),
       roadSign: new THREE.MeshBasicMaterial({ map: signTex("⚠ LOOK LEFT!", "#ca8a04", "#111827") }),
+      memePoster: (() => {
+        const mt = new THREE.TextureLoader().load("assets/meme2.jpg");
+        if (THREE.SRGBColorSpace) mt.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshBasicMaterial({ map: mt });
+      })(),
+      parkPath: new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.85 }),
+      woodBench: new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 }),
+      marble: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }),
+      goldGlow: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      cloudWhite: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef9c3, emissiveIntensity: 0.25, roughness: 0.9 }),
       wardSign: new THREE.MeshBasicMaterial({ map: signTex("MATERNITY", "#0284c7", "#ffffff") }),
       nurserySign: new THREE.MeshBasicMaterial({ map: signTex("NURSERY", "#db2777", "#ffffff") }),
       skin: new THREE.MeshStandardMaterial({ color: 0xffd5b8, roughness: 0.65 }),
@@ -462,6 +473,44 @@ const Hospital3D = (() => {
     const kLegR = new THREE.Mesh(kLegGeo, jeansMat); kLegR.position.set(0.24, 0.92, 0.1);
     kidBikeGrp.add(kTorso, kPack, kHead, kHelmet, kArmL, kArmR, kLegL, kLegR);
 
+    // ---- STAGE 6: OLD AGE (GRANDPA / GRANDMA WITH WALKING CANE!) ----
+    const elderGrp = new THREE.Group();
+    elderGrp.visible = false;
+    root.add(elderGrp);
+    const sweaterMat = new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.85 });
+    const whiteHairMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+    const eTorso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.44), sweaterMat);
+    eTorso.position.set(0, 1.32, 0.05); eTorso.rotation.x = 0.28; // Classic cute elder hunch!
+    const eHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), mats.skin);
+    eHead.position.set(0, 1.96, -0.14);
+    const eHair = new THREE.Mesh(new THREE.SphereGeometry(0.39, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), whiteHairMat);
+    eHair.position.set(0, 2.02, -0.1);
+    const eGlasses = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.08), mats.chrome);
+    eGlasses.position.set(0, 1.98, -0.48);
+    // Wooden walking cane!
+    const caneShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 1.25, 8), mats.woodBench);
+    caneShaft.position.set(0.54, 0.62, -0.44);
+    const caneTop = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 6, 10, Math.PI), mats.woodBench);
+    caneTop.position.set(0.54, 1.24, -0.34); caneTop.rotation.y = Math.PI / 2;
+    const eLegGeo = new THREE.BoxGeometry(0.24, 0.78, 0.26);
+    const eLegL = new THREE.Mesh(eLegGeo, new THREE.MeshStandardMaterial({ color: 0x334155 })); eLegL.position.set(-0.2, 0.42, 0.08);
+    const eLegR = eLegL.clone(); eLegR.position.x = 0.2;
+    elderGrp.add(eTorso, eHead, eHair, eGlasses, caneShaft, caneTop, eLegL, eLegR);
+
+    // ---- PEACEFUL R.I.P. TOMBSTONE + FLOATING ANGEL HALO AT AGE 100! ----
+    const ripGrp = new THREE.Group();
+    ripGrp.visible = false;
+    root.add(ripGrp);
+    const stone = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.45, 0.32), mats.marble);
+    stone.position.set(0, 0.72, 0);
+    const stoneTop = new THREE.Mesh(new THREE.CylinderGeometry(0.57, 0.57, 0.32, 12), mats.marble);
+    stoneTop.rotation.x = Math.PI / 2; stoneTop.position.set(0, 1.45, 0);
+    const ripSign = makeNameSprite("🪦 R.I.P. 100", "#facc15");
+    ripSign.position.set(0, 1.15, 0.22); ripSign.scale.set(1.6, 0.42, 1);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 18), mats.goldGlow);
+    halo.rotation.x = Math.PI / 2; halo.position.set(0, 2.55, 0);
+    ripGrp.add(stone, stoneTop, ripSign, halo);
+
     // Shield bubble
     const shield = new THREE.Mesh(
       new THREE.SphereGeometry(1.25, 16, 12),
@@ -484,7 +533,11 @@ const Hospital3D = (() => {
     root.add(cryBadge);
 
     worldGroup.add(root);
-    return { root, bodyGrp, kidBikeGrp, head, armL, armR, legL, legR, kLegL, kLegR, wheelF, wheelR, shield, label, cryBadge };
+    return {
+      root, bodyGrp, kidBikeGrp, elderGrp, ripGrp, halo,
+      head, armL, armR, legL, legR, kLegL, kLegR, wheelF, wheelR, eLegL, eLegR,
+      shield, label, cryBadge
+    };
   }
 
   function buildDoctorMesh(isNurse, isBoss = false) {
@@ -633,6 +686,8 @@ const Hospital3D = (() => {
     const signGeo = new THREE.PlaneGeometry(2.6, 0.95);
     const ecgGeo = new THREE.PlaneGeometry(2.2, 1.15);
     const crossGeo = new THREE.PlaneGeometry(1.5, 1.5);
+    const memeGeo = new THREE.PlaneGeometry(4.4, 3.6);
+    const memeFrameGeo = new THREE.BoxGeometry(0.14, 3.85, 4.65);
 
     for (let z = -4; z > exitZ + 6; z -= 14) {
       const fl = new THREE.Mesh(lightGeo, mats.lightStrip);
@@ -645,6 +700,20 @@ const Hospital3D = (() => {
       dR.position.set(WALL_X - 0.1, 2.15, z - 6);
       worldGroup.add(dL, dR);
 
+      // Giant Framed Custom Meme Posters decorating BOTH Left & Right Hospital Corridor Walls!
+      const frameL = new THREE.Mesh(memeFrameGeo, mats.doorFrame);
+      frameL.position.set(-WALL_X + 0.08, 3.45, z - 8.5);
+      const posterL = new THREE.Mesh(memeGeo, mats.memePoster);
+      posterL.rotation.y = Math.PI / 2;
+      posterL.position.set(-WALL_X + 0.18, 3.45, z - 8.5);
+
+      const frameR = new THREE.Mesh(memeFrameGeo, mats.doorFrame);
+      frameR.position.set(WALL_X - 0.08, 3.45, z - 11.5);
+      const posterR = new THREE.Mesh(memeGeo, mats.memePoster);
+      posterR.rotation.y = -Math.PI / 2;
+      posterR.position.set(WALL_X - 0.18, 3.45, z - 11.5);
+      worldGroup.add(frameL, posterL, frameR, posterR);
+
       if (Math.abs(Math.round(z)) % 28 < 14) {
         const ex = new THREE.Mesh(signGeo, mats.exitSign);
         ex.position.set(0, CEIL_Y - 0.85, z);
@@ -653,7 +722,7 @@ const Hospital3D = (() => {
 
       const cr = new THREE.Mesh(crossGeo, mats.cross);
       cr.rotation.y = Math.PI / 2;
-      cr.position.set(-WALL_X + 0.12, 4.5, z - 7);
+      cr.position.set(-WALL_X + 0.12, 4.9, z - 2);
       const mon = new THREE.Mesh(ecgGeo, mats.ecg);
       mon.rotation.y = -Math.PI / 2;
       mon.position.set(WALL_X - 0.12, 4.1, z - 1);
@@ -661,7 +730,7 @@ const Hospital3D = (() => {
 
       const ws = new THREE.Mesh(signGeo, Math.abs(z) % 28 < 14 ? mats.wardSign : mats.nurserySign);
       ws.rotation.y = Math.PI / 2;
-      ws.position.set(-WALL_X + 0.15, 4.9, z - 2);
+      ws.position.set(-WALL_X + 0.15, 5.8, z - 2);
       worldGroup.add(ws);
     }
 
@@ -739,6 +808,29 @@ const Hospital3D = (() => {
     }
 
     // Stage 4 White Dashed Lane Dividers + Cross-Traffic Cars & Trucks (LEFT -> RIGHT)!
+    function addMemeBillboard(bx, bz, faceDir) {
+      const bb = new THREE.Group();
+      bb.position.set(bx, 0, bz);
+      bb.rotation.y = faceDir; // Angled nicely toward oncoming camera!
+      const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 5.2, 8), mats.chrome);
+      postL.position.set(-2.4, 2.6, 0);
+      const postR = postL.clone(); postR.position.x = 2.4;
+      const boardBack = new THREE.Mesh(new THREE.BoxGeometry(7.6, 5.4, 0.35), mats.doorFrame);
+      boardBack.position.set(0, 6.4, 0);
+      const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 5.0), mats.memePoster);
+      boardFace.position.set(0, 6.4, 0.2);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.22, 0.7), mats.lightStrip);
+      topBar.position.set(0, 9.2, 0.2);
+      bb.add(postL, postR, boardBack, boardFace, topBar);
+      worldGroup.add(bb);
+    }
+
+    // Giant Meme Billboards towering along BOTH sides of the Stage 4 Cross-Traffic Highway!
+    for (let z = exitZ - 16; z > bikeZ + 10; z -= 26) {
+      addMemeBillboard(-WALL_X - 5.2, z, 0.38);
+      addMemeBillboard(WALL_X + 5.2, z - 12, -0.38);
+    }
+
     if (track.roadLanes) {
       const dashGeo = new THREE.PlaneGeometry(2.6, 0.24);
       for (const lane of track.roadLanes) {
@@ -770,8 +862,9 @@ const Hospital3D = (() => {
     bikePad.rotation.x = -Math.PI / 2; bikePad.position.set(0, 0.03, bikeZ);
     worldGroup.add(bpL, bpR, bArchTop, bBanner, bikePad);
 
-    // 6. STAGE 5: 4-LANE FORWARD CITY HIGHWAY (bikeZ -> finishZ)!
-    const bikeRoadLen = Math.max(40, (track.finishX - track.bikeX) * SCALE_Z);
+    // 6. STAGE 5: 4-LANE FORWARD CITY HIGHWAY (bikeZ -> elderZ)!
+    const elderZ = to3DZ(track.elderX || track.finishX);
+    const bikeRoadLen = Math.max(40, ((track.elderX || track.finishX) - track.bikeX) * SCALE_Z);
     const bikeMidZ = bikeZ - bikeRoadLen / 2;
     const cityRoad = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, bikeRoadLen + 6), mats.road);
     cityRoad.rotation.x = -Math.PI / 2;
@@ -789,7 +882,7 @@ const Hospital3D = (() => {
     // 3 Vertical White Dashed Lane Dividers splitting the highway into 4 Forward Lanes!
     const vDashGeo = new THREE.PlaneGeometry(0.24, 3.2);
     const laneDivXs = [-4.4, 0, 4.4];
-    for (let z = bikeZ - 6; z > finishZ + 4; z -= 7.5) {
+    for (let z = bikeZ - 6; z > elderZ + 4; z -= 7.5) {
       for (const lx of laneDivXs) {
         const vd = new THREE.Mesh(vDashGeo, mats.dashWhite);
         vd.rotation.x = -Math.PI / 2;
@@ -802,8 +895,9 @@ const Hospital3D = (() => {
     const bColors = [0x64748b, 0x475569, 0x3b82f6, 0x0d9488, 0xd97706, 0x7c3aed];
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
+    const autumnLeafMat = new THREE.MeshStandardMaterial({ color: 0xf97316 });
     let bi = 0;
-    for (let z = bikeZ - 12; z > finishZ + 8; z -= 18) {
+    for (let z = bikeZ - 12; z > elderZ + 8; z -= 18) {
       const hL = 9 + (bi % 4) * 4.5;
       const hR = 11 + ((bi + 2) % 4) * 4.2;
       const bL = new THREE.Mesh(
@@ -824,6 +918,9 @@ const Hospital3D = (() => {
       const trR = trL.clone(); trR.position.x = WALL_X + 1.8;
       const lfR = lfL.clone(); lfR.position.x = WALL_X + 1.8;
       worldGroup.add(bL, bR, trL, lfL, trR, lfR);
+      // Giant Glowing Meme Highway Billboards along Stage 5 Bike Traffic Road!
+      if (bi % 2 === 0) addMemeBillboard(-WALL_X - 3.6, z - 8, 0.34);
+      else addMemeBillboard(WALL_X + 3.6, z - 8, -0.34);
       bi++;
     }
 
@@ -837,16 +934,51 @@ const Hospital3D = (() => {
       }
     }
 
-    // 7. GRAND VICTORY FINISH PLAZA AT finishZ!
-    const safePark = new THREE.Mesh(new THREE.PlaneGeometry(110, 56), mats.grass);
-    safePark.rotation.x = -Math.PI / 2;
-    safePark.position.set(0, 0.02, finishZ - 24);
-    const safeWalk = new THREE.Mesh(new THREE.PlaneGeometry(110, 6), mats.sidewalk);
-    safeWalk.rotation.x = -Math.PI / 2;
-    safeWalk.position.set(0, 0.04, finishZ + 1.5);
-    worldGroup.add(safePark, safeWalk);
+    // 7. STAGE 6: GOLDEN YEARS SUNSET PARK (elderZ -> finishZ) -> PEACEFUL PEARLY GATES AT AGE 100!
+    const elderArchMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.35 });
+    const epL = new THREE.Mesh(pillarGeo, elderArchMat); epL.position.set(-8.2, 3.4, elderZ);
+    const epR = new THREE.Mesh(pillarGeo, elderArchMat); epR.position.set(8.2, 3.4, elderZ);
+    const eArchTop = new THREE.Mesh(new THREE.BoxGeometry(17.4, 1.4, 0.9), elderArchMat);
+    eArchTop.position.set(0, 6.7, elderZ);
+    const eBanner = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 1.5), mats.elderSign);
+    eBanner.position.set(0, 6.7, elderZ + 0.52);
+    worldGroup.add(epL, epR, eArchTop, eBanner);
 
-    const pMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.45, roughness: 0.3 });
+    const elderLen = Math.max(24, (track.finishX - (track.elderX || track.bikeX)) * SCALE_Z);
+    const elderMidZ = elderZ - elderLen / 2;
+    const parkGrass = new THREE.Mesh(new THREE.PlaneGeometry(110, elderLen + 50), mats.grass);
+    parkGrass.rotation.x = -Math.PI / 2; parkGrass.position.set(0, 0.01, elderMidZ - 18);
+    const parkLane = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, elderLen + 6), mats.parkPath);
+    parkLane.rotation.x = -Math.PI / 2; parkLane.position.set(0, 0.03, elderMidZ);
+    worldGroup.add(parkGrass, parkLane);
+
+    // Golden autumn trees lining Sunset Park
+    for (let z = elderZ - 8; z > finishZ + 4; z -= 14) {
+      const trL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 2.2, 7), trunkMat);
+      trL.position.set(-WALL_X - 2.6, 1.1, z);
+      const lfL = new THREE.Mesh(new THREE.ConeGeometry(1.7, 3.5, 8), autumnLeafMat);
+      lfL.position.set(-WALL_X - 2.6, 3.4, z);
+      const trR = trL.clone(); trR.position.x = WALL_X + 2.6;
+      const lfR = lfL.clone(); lfR.position.x = WALL_X + 2.6;
+      worldGroup.add(trL, lfL, trR, lfR);
+    }
+
+    // 3D Wooden Park Benches in Sunset Park (obstacles for Stage 6!)
+    if (track.benches) {
+      for (const b of track.benches) {
+        const bg = new THREE.Group();
+        bg.position.set(to3DX(b.y), 0, to3DZ(b.x));
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 0.9), mats.woodBench); seat.position.y = 0.65;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 0.16), mats.woodBench); back.position.set(0, 1.05, -0.38);
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.65, 0.8), mats.chrome); legL.position.set(-0.95, 0.32, 0);
+        const legR = legL.clone(); legR.position.x = 0.95;
+        bg.add(seat, back, legL, legR);
+        worldGroup.add(bg);
+      }
+    }
+
+    // PEARLY GOLDEN GATES & FLUFFY HEAVENLY CLOUDS AT finishZ (AGE 100 PEACEFUL END!)
+    const pMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.6, roughness: 0.2 });
     const pL = new THREE.Mesh(pillarGeo, pMat); pL.position.set(-8.2, 3.4, finishZ);
     const pR = new THREE.Mesh(pillarGeo, pMat); pR.position.set(8.2, 3.4, finishZ);
     const archTop = new THREE.Mesh(new THREE.BoxGeometry(17.4, 1.5, 0.9), pMat);
@@ -854,6 +986,12 @@ const Hospital3D = (() => {
     const safeBanner = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 1.6), mats.safeSign);
     safeBanner.position.set(0, 6.7, finishZ + 0.52);
     worldGroup.add(pL, pR, archTop, safeBanner);
+    [[-6.5, 1.2, -3], [-3.2, 0.9, -6], [0, 1.4, -8], [3.5, 1.0, -5], [6.8, 1.3, -3]].forEach(([cx, cy, dz]) => {
+      const cl = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 10), mats.cloudWhite);
+      cl.scale.set(1.5, 0.7, 1.2);
+      cl.position.set(cx, cy, finishZ + dz);
+      worldGroup.add(cl);
+    });
 
     // 4. Phase 3 Wet-Floor Puddles + Yellow Caution Cones
     if (track.puddles) {
@@ -948,10 +1086,14 @@ const Hospital3D = (() => {
       bm.root.visible = inHosp;
       if (!inHosp) continue;
 
-      const isKid = Boolean(s.isKid || (trackRef.bikeX && s.x >= trackRef.bikeX));
-      bm.bodyGrp.visible = !isKid;
+      const isRip = Boolean(s.finished && s.x >= trackRef.finishX - 20);
+      const isOld = !isRip && Boolean(s.isOld || (trackRef.elderX && s.x >= trackRef.elderX));
+      const isKid = !isRip && !isOld && Boolean(s.isKid || (trackRef.bikeX && s.x >= trackRef.bikeX));
+      bm.bodyGrp.visible = !isKid && !isOld && !isRip;
       bm.kidBikeGrp.visible = isKid;
-      const activeGrp = isKid ? bm.kidBikeGrp : bm.bodyGrp;
+      bm.elderGrp.visible = isOld;
+      bm.ripGrp.visible = isRip;
+      const activeGrp = isRip ? bm.ripGrp : (isOld ? bm.elderGrp : (isKid ? bm.kidBikeGrp : bm.bodyGrp));
 
       if (s.deadTimer > 0) {
         // Hilarious airborne ragdoll tumble when clipped by a car or semi-truck!
@@ -962,16 +1104,26 @@ const Hospital3D = (() => {
       } else {
         bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
         activeGrp.rotation.x = 0;
-        if (s.spinTimer > 0) {
+        if (s.spinTimer > 0 && !isRip) {
           activeGrp.rotation.y = s.spinAngle;
           activeGrp.rotation.z = 0;
-        } else {
+        } else if (!isRip) {
           const steerLean = Math.max(-0.5, Math.min(0.5, s.vy * 0.002));
           activeGrp.rotation.y = -steerLean * (isKid ? 0.55 : 1.0);
-          activeGrp.rotation.z = isKid ? -steerLean * 0.65 : 0; // Authentic bike lean into corners!
+          activeGrp.rotation.z = isKid ? -steerLean * 0.65 : (isOld ? Math.sin(elapsed * 8 + s.phase) * 0.09 : 0);
+        } else {
+          activeGrp.rotation.set(0, 0, 0);
         }
       }
-      if (isKid) {
+      if (isRip) {
+        // Gently floating golden Angel Halo rising above the R.I.P. tombstone!
+        bm.halo.position.y = 2.45 + Math.sin(elapsed * 3.5 + s.phase) * 0.22;
+        bm.halo.rotation.z = Math.sin(elapsed * 2) * 0.12;
+      } else if (isOld) {
+        const waddle = Math.sin(elapsed * 9 + s.phase);
+        bm.eLegL.rotation.x = waddle * 0.42;
+        bm.eLegR.rotation.x = -waddle * 0.42;
+      } else if (isKid) {
         // Pedaling legs + spinning bike tires!
         const pedal = Math.sin(elapsed * 18 + s.phase);
         bm.kLegL.position.y = 0.9 + pedal * 0.16;
@@ -987,7 +1139,7 @@ const Hospital3D = (() => {
         bm.legR.position.z = 0.44 + crawl * 0.24;
         bm.head.rotation.z = crawl * 0.1;
       }
-      const isCryingInHosp = !isKid && s.inHospital && !s.onRoad && !s.finished && s.deadTimer <= 0;
+      const isCryingInHosp = !isKid && !isOld && !isRip && s.inHospital && !s.onRoad && !s.finished && s.deadTimer <= 0;
       if (bm.cryBadge) {
         bm.cryBadge.visible = isCryingInHosp;
         if (isCryingInHosp) {

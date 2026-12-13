@@ -77,6 +77,7 @@
 
   const ui = {
     rank: document.getElementById("hud-rank"),
+    age: document.getElementById("hud-age"),
     time: document.getElementById("hud-time"),
     fpsBtn: document.getElementById("btn-fps-cap"),
     net: document.getElementById("hud-net"),
@@ -467,7 +468,13 @@
       if (sw.isPlayer) {
         BioAudio.levelUp();
         shakeMag = Math.max(shakeMag, 8);
-        showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC TO WIN! 🏁", 4600);
+        showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC! 🏁", 4600);
+      }
+    },
+    onGrowOld: (sw) => {
+      if (sw.isPlayer) {
+        BioAudio.levelUp();
+        showHospitalBanner("👴 AGE 80+ GOLDEN YEARS! WALK TO THE PEARLY GATES AT AGE 100! ☁️", 4600);
       }
     }
   };
@@ -476,7 +483,7 @@
     isMultiplayer = multiplayer;
     MicroNet.send({ t: "activity", playing: true });
     if (!multiplayer) lastSoloStage = startStage;
-    track = generateTrack(seed, trackLength || 16500, H);
+    track = generateTrack(seed, trackLength || 18800, H);
     const start3D = startStage === "hospital" || startStage === "bike";
     swimmers = [];
     remoteMap = {};
@@ -728,9 +735,9 @@
     const total = serverResults.length || (currentRoom ? currentRoom.players.length : 1);
     const myPlace = myRow && myRow.place ? ordinal(myRow.place) : null;
 
-    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Grew Up & Beat Traffic! 🚲🏆";
-    else if (myPlace) ui.endTitle.textContent = `Finished ${myPlace} on the Bike Highway! 🚲🏆`;
-    else ui.endTitle.textContent = "Conquered the Bike Highway! 🚲🏆";
+    if (myPlace === "1st") ui.endTitle.textContent = "🪦 R.I.P. (Age 100) — 1st Place Full Life! 👼🏆";
+    else if (myPlace) ui.endTitle.textContent = `🪦 R.I.P. (Age 100) — ${myPlace} Place! 👼`;
+    else ui.endTitle.textContent = "🪦 R.I.P. — Lived a Full 100-Year Life! 👼";
 
     const myTimeStr = myRow && myRow.time ? `${myRow.time.toFixed(2)}s` : `${player.finishTime.toFixed(2)}s`;
     ui.endStats.textContent = allFinished || finCount >= total
@@ -745,7 +752,7 @@
     ui.specBar.classList.add("hidden");
     burst(track.finishX, player ? player.y : H / 2, "#ffd166", 45);
     burst(track.finishX, player ? player.y : H / 2, "#7dd3fc", 30);
-    BioAudio.win();
+    BioAudio.angelHarp();
 
     if (isMultiplayer) {
       // Optimistic row until server broadcasts the authoritative 'fin' leaderboard
@@ -785,9 +792,9 @@
     }));
     const myRank = sorted.indexOf(player) + 1;
     ui.endTitle.textContent = myRank === 1
-      ? "1st Place — Grew Up & Beat Traffic! 🚲🏆"
-      : `Finished ${ordinal(myRank)} — Complete Life Journey! 🚲🏆`;
-    ui.endStats.textContent = `You placed ${ordinal(myRank)} of ${swimmers.length} · Time: ${player.finishTime.toFixed(2)}s`;
+      ? "🪦 R.I.P. (Age 100) — 1st Place Full Life! 👼🏆"
+      : `🪦 R.I.P. (Age 100) — Finished ${ordinal(myRank)}! 👼`;
+    ui.endStats.textContent = `Lived to Age 100 · Placed ${ordinal(myRank)} of ${swimmers.length} · Time: ${player.finishTime.toFixed(2)}s`;
     renderLeaderboard(rows);
     refreshSpectateButton();
     ui.end.classList.remove("hidden");
@@ -1173,6 +1180,20 @@
       const sorted = [...swimmers].sort((a, b) => b.x - a.x);
       const rank = sorted.indexOf(player) + 1;
       ui.rank.textContent = `Rank: ${rank} / ${swimmers.length}`;
+      if (ui.age && player && track) {
+        let ageTxt = "🧬 Age 0";
+        if (player.finished) ageTxt = "🪦 R.I.P. 100";
+        else if (player.isOld && track.elderX) {
+          const pOld = Math.max(0, Math.min(1, (player.x - track.elderX) / Math.max(1, track.finishX - track.elderX)));
+          ageTxt = `👴 Age ${Math.min(99, 80 + Math.floor(pOld * 20))}`;
+        } else if (player.isKid && track.bikeX) {
+          const pKid = Math.max(0, Math.min(1, (player.x - track.bikeX) / Math.max(1, (track.elderX || track.finishX) - track.bikeX)));
+          ageTxt = `🚲 Age ${10 + Math.floor(pKid * 69)}`;
+        } else if (player.onRoad) ageTxt = "🚗 Age 1";
+        else if (player.inHospital) ageTxt = "😭 Newborn";
+        else if (player.isBaby) ageTxt = "👶 Baby";
+        ui.age.textContent = ageTxt;
+      }
       ui.time.textContent = `${elapsed.toFixed(1)}s`;
       const pct = Math.round(player.stamina);
       ui.stamina.style.width = `${pct}%`;
@@ -1231,7 +1252,14 @@
       const bikeMarkerX = 6 + (track.bikeX / track.finishX) * (radar.width - 14);
       rctx.fillStyle = "#38bdf8";
       rctx.beginPath();
-      rctx.arc(bikeMarkerX, 11, 3.6, 0, Math.PI * 2);
+      rctx.arc(bikeMarkerX, 11, 3.4, 0, Math.PI * 2);
+      rctx.fill();
+    }
+    if (track.elderX) {
+      const elderMarkerX = 6 + (track.elderX / track.finishX) * (radar.width - 14);
+      rctx.fillStyle = "#c084fc";
+      rctx.beginPath();
+      rctx.arc(elderMarkerX, 11, 3.4, 0, Math.PI * 2);
       rctx.fill();
     }
 
@@ -2042,18 +2070,18 @@
   }
 
   document.getElementById("btn-solo").onclick = () => {
-    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 16500, aiFill: true, startStage: "full", roster: [] });
+    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 18800, aiFill: true, startStage: "full", roster: [] });
   };
   const btnSoloHosp = document.getElementById("btn-solo-hospital");
   if (btnSoloHosp) {
     btnSoloHosp.onclick = () => {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 16500, aiFill: true, startStage: "hospital", roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 18800, aiFill: true, startStage: "hospital", roster: [] });
     };
   }
   const btnSoloBike = document.getElementById("btn-solo-bike");
   if (btnSoloBike) {
     btnSoloBike.onclick = () => {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 16500, aiFill: true, startStage: "bike", roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 18800, aiFill: true, startStage: "bike", roster: [] });
     };
   }
   ui.btnSkipCd.onclick = () => {
@@ -2117,7 +2145,7 @@
   document.getElementById("btn-again").onclick = () => {
     ui.specBar.classList.add("hidden");
     if (!isMultiplayer) {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 16500, aiFill: true, startStage: lastSoloStage, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 18800, aiFill: true, startStage: lastSoloStage, roster: [] });
     } else if (currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     } else {
@@ -2140,7 +2168,7 @@
   };
   document.getElementById("btn-restart").onclick = () => {
     if (!isMultiplayer && state !== "menu") {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 16500, aiFill: true, startStage: lastSoloStage, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 18800, aiFill: true, startStage: lastSoloStage, roster: [] });
     } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     }
