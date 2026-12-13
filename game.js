@@ -148,7 +148,7 @@
       ? roster
       : [{ id: "local", name: playerName(), color: myColor }];
 
-    const aiNeeded = multiplayer ? (aiFill ? Math.max(0, 10 - humanList.length) : 0) : 10;
+    const aiNeeded = multiplayer ? (aiFill ? Math.max(0, 10 - humanList.length) : 0) : 5;
     const totalRacers = humanList.length + aiNeeded;
     const rand = mulberry32(seed + 77);
 
