@@ -1109,18 +1109,20 @@ class Swimmer {
       ctx.moveTo(5, 4); ctx.lineTo(9 - crawl * 5, 12);     // back arm
       ctx.stroke();
 
-      // Cute white diaper + chubby torso
+      // Cute white diaper + chubby torso with crisp anime black ink outline!
       ctx.fillStyle = "#ffe0c8";
+      ctx.strokeStyle = "#0b0f19";
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.ellipse(-2, 2, 12, 8.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.ellipse(-8, 2, 7.5, 8.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Colored diaper pin / trim matching player's chosen color
+      ctx.fill(); ctx.stroke();
+      // Colored diaper belt matching player's chosen color
       ctx.strokeStyle = this.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-4, -5); ctx.lineTo(-4, 9);
       ctx.stroke();
@@ -1129,29 +1131,41 @@ class Swimmer {
       ctx.strokeStyle = "#ffd7ba";
       ctx.lineWidth = 4.6;
       ctx.beginPath();
-      ctx.moveTo(-9, 6); ctx.lineTo(-14 + crawl * 7, 13); // front leg
-      ctx.moveTo(6, 5); ctx.lineTo(11 + crawl * 6, 13);   // front arm
+      ctx.moveTo(-9, 6); ctx.lineTo(-14 + crawl * 7, 13);
+      ctx.moveTo(6, 5); ctx.lineTo(11 + crawl * 6, 13);
       ctx.stroke();
 
-      // Chubby baby head
-      ctx.fillStyle = "#ffd7ba";
-      ctx.beginPath();
-      ctx.arc(11, -3, 10.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Cute curly baby hair tuft
-      ctx.strokeStyle = "#6b4423";
+      // Shonen Anime Baby Head (spiky hair tuft + bold ink outline + gleaming cyan anime eye!)
+      ctx.fillStyle = "#ffe0c8";
+      ctx.strokeStyle = "#0b0f19";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(11, -13.5, 3.2, 0.2, Math.PI * 1.5);
-      ctx.stroke();
+      ctx.arc(11, -3, 11, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
 
-      // Rosy cheek + happy determined eyes + tiny smile
-      ctx.fillStyle = "rgba(255, 115, 145, 0.55)";
+      // Spiky dark anime hair tuft matching cutscene!
+      ctx.fillStyle = "#2b1810";
       ctx.beginPath();
-      ctx.arc(15, 0.5, 2.8, 0, Math.PI * 2);
+      ctx.moveTo(6, -13); ctx.lineTo(10, -21); ctx.lineTo(13, -14); ctx.lineTo(17, -19); ctx.lineTo(18, -11);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Rosy anime cheek + fierce gleaming cyan anime eye + determined brow!
+      ctx.fillStyle = "rgba(255, 105, 145, 0.55)";
+      ctx.beginPath();
+      ctx.arc(15, 1, 2.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#1a1625";
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.ellipse(15.5, -4, 3.2, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#0ea5e9";
+      ctx.beginPath(); ctx.arc(16.2, -4, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(15.5, -5.2, 1.0, 0, Math.PI * 2); ctx.fill();
+      // Determined anime eyebrow
+      ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(12.5, -9.2); ctx.lineTo(18.5, -7.2); ctx.stroke();
+      // Invisible anchor for existing eye arc below
+      ctx.fillStyle = "#082f49";
       ctx.beginPath();
       ctx.arc(15.5, -5, 2.1, 0, Math.PI * 2);
       ctx.fill();

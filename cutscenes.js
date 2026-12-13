@@ -23,6 +23,39 @@ const BioCutscenes = (() => {
   let onDoneCb = null;
   let rafId = 0;
   let lastTs = 0;
+  let spokenShot2 = false;
+  let jaVoice = null;
+
+  function pickJapaneseVoice() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    jaVoice = voices.find((v) => /ja/i.test(v.lang)) || null;
+    return jaVoice;
+  }
+
+  function speakJP(text, rate = 1.12, pitch = 1.15) {
+    if (typeof BioAudio !== "undefined" && BioAudio.muted) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "ja-JP";
+      u.rate = rate;
+      u.pitch = pitch;
+      u.volume = 0.95;
+      const v = jaVoice || pickJapaneseVoice();
+      if (v) u.voice = v;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  function stopVoice() {
+    try {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+  }
 
   // Deterministic sparks/petals pool for 60 FPS sakuga overlays
   const sparks = Array.from({ length: 34 }, (_, i) => ({
@@ -49,6 +82,10 @@ const BioCutscenes = (() => {
     if (!overlay || !canvas) return;
     ctx = canvas.getContext("2d");
     preload();
+    pickJapaneseVoice();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.onvoiceschanged = pickJapaneseVoice;
+    }
     if (skipBtn) skipBtn.onclick = finish;
     overlay.addEventListener("click", (e) => {
       if (e.target === skipBtn) return;
@@ -71,8 +108,19 @@ const BioCutscenes = (() => {
     onDoneCb = opts.onDone || null;
     elapsed = 0;
     lastTs = 0;
+    spokenShot2 = false;
     playing = true;
     overlay.classList.remove("hidden");
+    // Speak dramatic Japanese anime voiceover for each stage cutscene!
+    const jpLines = {
+      egg: ["金の卵へ！新たな命が目覚める！", 1.15, 1.2],
+      hospital: ["おめでとうございます！元気な赤ちゃんですよ！", 1.08, 1.05],
+      road: ["左を見て！巨大トラックが来るぞ！", 1.18, 1.15],
+      bike: ["十年後！街のハイウェイを駆け抜けろ！", 1.18, 1.25],
+      elder: ["七十年後！百歳まで最後のスプリントだ！", 1.04, 0.85],
+      rip: ["百歳達成！伝説の人生、お疲れ様でした！", 1.0, 1.1]
+    };
+    if (jpLines[kind]) speakJP(jpLines[kind][0], jpLines[kind][1], jpLines[kind][2]);
     cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(tick);
   }
@@ -80,6 +128,7 @@ const BioCutscenes = (() => {
   function finish() {
     if (!playing) return;
     playing = false;
+    stopVoice();
     cancelAnimationFrame(rafId);
     if (overlay) overlay.classList.add("hidden");
     const cb = onDoneCb;
@@ -272,6 +321,10 @@ const BioCutscenes = (() => {
         drawAnimeChrome(W, H, t, "STAGE 03 // MATERNITY WARD", "第3話 · 脱出", sub, "#38ef7d");
       } else {
         // SMASH CUT -> SHOT 2: Fierce crying anime baby LEAPS out of Mother's hands toward the Exit Door!
+        if (!spokenShot2) {
+          spokenShot2 = true;
+          speakJP("待って！赤ちゃんが逃げた！捕まえろー！", 1.28, 1.32);
+        }
         const p = (t - 0.48) / 0.52;
         const flash = Math.max(0, 1 - p * 6.5);
         drawAnimeShot("hosp2", W, H, { zoom0: 1.18, zoom1: 1.03, panX0: -32, panX1: 24, tilt: -0.025, shake: p < 0.35 ? 14 : 4 }, p);
