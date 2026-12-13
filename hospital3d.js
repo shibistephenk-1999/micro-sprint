@@ -38,96 +38,82 @@ const Hospital3D = (() => {
   const mineMeshes = [];
   let ecgTextures = [];
 
-  // Shared materials & procedural textures (baked once for 60/120 FPS!)
+  // Shared PBR materials & procedural textures (baked once for 60/120 FPS!)
   let mats = null;
-  let toonGrad = null;
-  let outlineMat = null;
 
-  function makeToonGradient() {
-    const data = new Uint8Array([88, 178, 255]);
-    const tex = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
-    tex.minFilter = THREE.NearestFilter;
-    tex.magFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    tex.needsUpdate = true;
-    return tex;
+  function pbrMat(color, roughness = 0.65, metalness = 0.05, extra = {}) {
+    return new THREE.MeshStandardMaterial(Object.assign({ color, roughness, metalness }, extra));
   }
 
-  function toonMat(color, extra = {}) {
-    return new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: toonGrad }, extra));
-  }
-
-  // Adds authentic bold black manga/anime inverted-hull ink outlines to every solid mesh in a group!
-  function applyAnimeOutlines(group, thickness = 1.075) {
-    const targets = [];
-    group.traverse((child) => {
-      if (child.isMesh && !child.userData.noOutline && child.geometry) {
-        targets.push(child);
-      }
-    });
-    for (const m of targets) {
-      const out = new THREE.Mesh(m.geometry, outlineMat);
-      out.scale.setScalar(thickness);
-      out.userData.noOutline = true;
-      m.add(out);
-    }
-  }
-
-  // High-definition painted Shonen Anime face texture mapped cleanly onto 3D character heads!
-  function makeAnimeFaceTex(kind) {
-    return makeCanvasTex(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = "#ffe0c8";
+  // Soft radial contact shadow texture so every character sits firmly grounded on y = 0!
+  function makeContactShadowTex() {
+    return makeCanvasTex(128, 128, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+      g.addColorStop(0, "rgba(0, 0, 0, 0.48)");
+      g.addColorStop(0.55, "rgba(0, 0, 0, 0.22)");
+      g.addColorStop(1, "rgba(0, 0, 0, 0.0)");
+      ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
-      // Cel-shaded anime shadow crescent on lower cheek
-      ctx.fillStyle = "#f4bfa0";
-      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+    });
+  }
 
-      // Front of Three.js SphereGeometry faces center UV (~0.5) when rotated appropriately
+  // Realistic soft-shaded human face texture (eyes, brows, nose shadow, lips) mapped cleanly onto 3D heads!
+  function makeRealisticFaceTex(kind) {
+    return makeCanvasTex(256, 256, (ctx, w, h) => {
+      const skinBase = kind === "elder" ? "#e8c4a8" : (kind === "baby" ? "#f7cfb6" : "#edc3a4");
+      const skinShade = kind === "elder" ? "#cfa588" : "#dfb195";
+      ctx.fillStyle = skinBase;
+      ctx.fillRect(0, 0, w, h);
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 22, w * 0.5, h * 0.5, w * 0.52);
+      grad.addColorStop(0, skinBase);
+      grad.addColorStop(1, skinShade);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
       const cx = w * 0.5, cy = h * 0.5;
       if (kind === "baby") {
-        // Rosy anime blush slashes
-        ctx.fillStyle = "rgba(255, 105, 145, 0.55)";
-        ctx.beginPath(); ctx.ellipse(cx - 46, cy + 16, 18, 9, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(cx + 46, cy + 16, 18, 9, 0, 0, Math.PI * 2); ctx.fill();
-        // Huge sparkling shonen anime eyes!
-        [-34, 34].forEach((ox) => {
+        // Soft natural rosy baby cheeks
+        ctx.fillStyle = "rgba(232, 125, 135, 0.32)";
+        ctx.beginPath(); ctx.ellipse(cx - 38, cy + 16, 18, 11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx + 38, cy + 16, 18, 11, 0, 0, Math.PI * 2); ctx.fill();
+        // Realistic expressive eyes
+        [-28, 28].forEach((ox) => {
           ctx.fillStyle = "#ffffff";
-          ctx.beginPath(); ctx.ellipse(cx + ox, cy - 4, 21, 24, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#0ea5e9";
-          ctx.beginPath(); ctx.ellipse(cx + ox, cy - 2, 14, 18, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#082f49";
-          ctx.beginPath(); ctx.ellipse(cx + ox, cy - 4, 8, 11, 0, 0, Math.PI * 2); ctx.fill();
-          // Crisp white anime eye star highlights!
+          ctx.beginPath(); ctx.ellipse(cx + ox, cy - 4, 14, 13, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#3b281c";
+          ctx.beginPath(); ctx.arc(cx + ox, cy - 4, 8.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#111111";
+          ctx.beginPath(); ctx.arc(cx + ox, cy - 4, 4.5, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = "#ffffff";
-          ctx.beginPath(); ctx.arc(cx + ox - 5, cy - 11, 5.5, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.arc(cx + ox + 5, cy + 5, 3, 0, Math.PI * 2); ctx.fill();
-          // Bold upper anime eyelash ink arc
-          ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 6;
-          ctx.beginPath(); ctx.arc(cx + ox, cy - 4, 22, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+          ctx.beginPath(); ctx.arc(cx + ox - 3, cy - 7, 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#5c3c28"; ctx.lineWidth = 3.5; ctx.lineCap = "round";
+          ctx.beginPath(); ctx.arc(cx + ox, cy - 8, 16, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
         });
-        // Fierce determined shonen anime V-eyebrows (matching cutscene!)
-        ctx.strokeStyle = "#1e1b18"; ctx.lineWidth = 7; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(cx - 56, cy - 36); ctx.lineTo(cx - 14, cy - 24); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(cx + 56, cy - 36); ctx.lineTo(cx + 14, cy - 24); ctx.stroke();
-        // Heroic open crying/shouting anime mouth
-        ctx.fillStyle = "#dc2626";
-        ctx.beginPath(); ctx.ellipse(cx, cy + 32, 16, 13, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 4; ctx.stroke();
-      } else if (kind === "doc") {
-        // Gleaming white anime glasses + sharp doctor brows!
-        ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.moveTo(cx - 52, cy - 26); ctx.lineTo(cx - 12, cy - 20); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(cx + 52, cy - 26); ctx.lineTo(cx + 12, cy - 20); ctx.stroke();
-        [-30, 30].forEach((ox) => {
-          ctx.fillStyle = "#e0f2fe";
-          ctx.fillRect(cx + ox - 20, cy - 14, 40, 22);
-          ctx.strokeStyle = "#0b0f19"; ctx.lineWidth = 5;
-          ctx.strokeRect(cx + ox - 20, cy - 14, 40, 22);
+        // Small open crying mouth
+        ctx.fillStyle = "#c95b63";
+        ctx.beginPath(); ctx.ellipse(cx, cy + 28, 11, 9, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // Realistic adult / doctor / elder face
+        const browCol = kind === "elder" ? "#d1d5db" : "#3b2416";
+        ctx.strokeStyle = browCol; ctx.lineWidth = 5; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(cx - 42, cy - 22); ctx.lineTo(cx - 12, cy - 20); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + 42, cy - 22); ctx.lineTo(cx + 12, cy - 20); ctx.stroke();
+        [-26, 26].forEach((ox) => {
           ctx.fillStyle = "#ffffff";
-          ctx.fillRect(cx + ox - 14, cy - 11, 14, 16);
+          ctx.beginPath(); ctx.ellipse(cx + ox, cy - 6, 11, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#2b1d14";
+          ctx.beginPath(); ctx.arc(cx + ox, cy - 6, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath(); ctx.arc(cx + ox - 2, cy - 8, 1.8, 0, Math.PI * 2); ctx.fill();
         });
-        ctx.fillStyle = "#0b0f19";
-        ctx.fillRect(cx - 14, cy + 26, 28, 6);
+        if (kind === "elder") {
+          // Subtle silver mustache & warm smile
+          ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 7;
+          ctx.beginPath(); ctx.arc(cx, cy + 24, 16, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+        } else {
+          ctx.strokeStyle = "#8a5244"; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(cx, cy + 22, 11, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+        }
       }
     });
   }
@@ -152,8 +138,7 @@ const Hospital3D = (() => {
   }
 
   function buildMaterials() {
-    toonGrad = makeToonGradient();
-    outlineMat = new THREE.MeshBasicMaterial({ color: 0x0b0f19, side: THREE.BackSide });
+    const contactTex = makeContactShadowTex();
 
     const floorTex = makeCanvasTex(256, 256, (ctx, w, h) => {
       ctx.fillStyle = "#e2f1f4";
@@ -236,12 +221,12 @@ const Hospital3D = (() => {
     ecgTextures = [ecgTex];
 
     return {
-      floor: toonMat(0xffffff, { map: floorTex }),
-      wall: toonMat(0xffffff, { map: wallTex }),
-      ceil: toonMat(0xe0f2fe),
+      floor: pbrMat(0xffffff, 0.28, 0.08, { map: floorTex }),
+      wall: pbrMat(0xffffff, 0.78, 0.02, { map: wallTex }),
+      ceil: pbrMat(0xe8f4f8, 0.88, 0.0),
       lightStrip: new THREE.MeshBasicMaterial({ color: 0xf0fdff }),
-      doorWood: toonMat(0x2563eb),
-      doorFrame: toonMat(0x334155),
+      doorWood: pbrMat(0x2563eb, 0.55, 0.08),
+      doorFrame: pbrMat(0x334155, 0.45, 0.35),
       cross: new THREE.MeshBasicMaterial({ map: crossTex }),
       ecg: new THREE.MeshBasicMaterial({ map: ecgTex }),
       exitSign: new THREE.MeshBasicMaterial({ map: signTex("EXIT →", "#16a34a", "#ffffff") }),
@@ -254,55 +239,54 @@ const Hospital3D = (() => {
         if (THREE.SRGBColorSpace) mt.colorSpace = THREE.SRGBColorSpace;
         return new THREE.MeshBasicMaterial({ map: mt });
       })(),
-      spriteTex: (() => {
-        const loader = new THREE.TextureLoader();
-        const load = (p) => {
-          const t = loader.load(p);
-          if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-          return t;
-        };
-        return {
-          baby: load("assets/sprites/char_baby.png"),
-          bike: load("assets/sprites/char_kid_bike.png"),
-          elder: load("assets/sprites/char_elder.png"),
-          doctor: load("assets/sprites/char_doctor.png"),
-          rip: load("assets/sprites/char_rip.png")
-        };
-      })(),
-      babyFace: toonMat(0xffffff, { map: makeAnimeFaceTex("baby") }),
-      docFace: toonMat(0xffffff, { map: makeAnimeFaceTex("doc") }),
-      animeHairDark: toonMat(0x2b1810),
-      animeHairSilver: toonMat(0xf1f5f9),
-      jacketOrange: toonMat(0xf97316),
-      jacketTeal: toonMat(0x06b6d4),
-      scarfRed: toonMat(0xe11d48),
-      tearCyan: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92, side: THREE.DoubleSide }),
-      parkPath: toonMat(0xfde68a),
-      woodBench: toonMat(0x92400e),
-      marble: toonMat(0xe2e8f0),
-      goldGlow: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-      cloudWhite: toonMat(0xffffff, { emissive: 0xfef9c3, emissiveIntensity: 0.25 }),
+      contactShadow: new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false }),
+      babyFace: pbrMat(0xffffff, 0.62, 0.02, { map: makeRealisticFaceTex("baby") }),
+      docFace: pbrMat(0xffffff, 0.65, 0.02, { map: makeRealisticFaceTex("doc") }),
+      elderFace: pbrMat(0xffffff, 0.72, 0.02, { map: makeRealisticFaceTex("elder") }),
+      hairDark: pbrMat(0x261811, 0.48, 0.08),
+      hairBrown: pbrMat(0x4a2e1d, 0.52, 0.06),
+      hairSilver: pbrMat(0xe2e8f0, 0.45, 0.12),
+      jacketOrange: pbrMat(0xea580c, 0.78, 0.05),
+      jacketTeal: pbrMat(0x0284c7, 0.75, 0.05),
+      denim: pbrMat(0x1e3a5f, 0.88, 0.02),
+      cardigan: pbrMat(0x475569, 0.88, 0.02),
+      trousers: pbrMat(0x334155, 0.86, 0.02),
+      scarfRed: pbrMat(0xb91c1c, 0.9, 0.0),
+      shoeDark: pbrMat(0x1e293b, 0.55, 0.12),
+      sneakerWhite: pbrMat(0xf1f5f9, 0.62, 0.05),
+      bikeFrame: pbrMat(0x0ea5e9, 0.22, 0.78),
+      bikeMetal: pbrMat(0x94a3b8, 0.25, 0.88),
+      caneWood: pbrMat(0x78350f, 0.52, 0.08),
+      tearCyan: new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72 }),
+      parkPath: pbrMat(0xd6c7a1, 0.92, 0.0),
+      woodBench: pbrMat(0x7c3f16, 0.78, 0.04),
+      marble: pbrMat(0xcbd5e1, 0.42, 0.08),
+      granite: pbrMat(0x64748b, 0.72, 0.06),
+      goldGlow: new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.65, roughness: 0.25, metalness: 0.7 }),
+      cloudWhite: pbrMat(0xffffff, 0.85, 0.0, { emissive: 0xfef9c3, emissiveIntensity: 0.18 }),
       wardSign: new THREE.MeshBasicMaterial({ map: signTex("MATERNITY", "#0284c7", "#ffffff") }),
       nurserySign: new THREE.MeshBasicMaterial({ map: signTex("NURSERY", "#db2777", "#ffffff") }),
-      skin: toonMat(0xffe0c8),
-      diaper: toonMat(0xffffff),
-      coat: toonMat(0xf8fafc),
-      scrubs: toonMat(0x0ea5e9),
-      nursePink: toonMat(0xec4899),
-      chrome: toonMat(0xcbd5e1),
-      puddle: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 }),
-      coneYellow: toonMat(0xfacc15),
-      glassDoor: new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.52 }),
-      grass: toonMat(0x22c55e),
-      sidewalk: toonMat(0xd1d5db),
-      road: toonMat(0x1e293b),
-      tire: toonMat(0x0f172a),
-      headlight: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      skin: pbrMat(0xf5cbb0, 0.62, 0.02),
+      skinElder: pbrMat(0xe6c1a6, 0.72, 0.02),
+      diaper: pbrMat(0xf8fafc, 0.88, 0.0),
+      coat: pbrMat(0xf8fafc, 0.76, 0.02),
+      scrubs: pbrMat(0x0284c7, 0.82, 0.02),
+      nursePink: pbrMat(0xdb2777, 0.8, 0.02),
+      chrome: pbrMat(0xcbd5e1, 0.22, 0.86),
+      puddle: new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.72 }),
+      coneYellow: pbrMat(0xeab308, 0.42, 0.05),
+      glassDoor: new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.45 }),
+      grass: pbrMat(0x2e8b47, 0.92, 0.0),
+      sidewalk: pbrMat(0xcbd5e1, 0.88, 0.02),
+      road: pbrMat(0x1f2937, 0.86, 0.04),
+      tire: pbrMat(0x111827, 0.88, 0.06),
+      headlight: new THREE.MeshBasicMaterial({ color: 0xfef9c3 }),
       taillight: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
       dashWhite: new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
-      curbYellow: toonMat(0xfacc15),
-      milkWhite: toonMat(0xf0f9ff, { emissive: 0x38bdf8, emissiveIntensity: 0.35 }),
-      padGlow: new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      curbYellow: pbrMat(0xeab308, 0.75, 0.04),
+      milkWhite: pbrMat(0xf0f9ff, 0.35, 0.05, { emissive: 0x38bdf8, emissiveIntensity: 0.25 }),
+      padGlow: new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.65, side: THREE.DoubleSide }),
+      ripPlaque: new THREE.MeshBasicMaterial({ map: signTex("R.I.P. · AGE 100", "#475569", "#f8fafc") })
     };
   }
 
@@ -347,12 +331,15 @@ const Hospital3D = (() => {
 
     camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.2, 180);
 
-    // Bright sterile hospital ambient + warm directional sun
-    const hemi = new THREE.HemisphereLight(0xf0fdff, 0x64748b, 1.15);
+    // Balanced 3-point realistic lighting: sky/ground fill + warm key sun + cool back rim light
+    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x475569, 0.95);
     scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xfffbeb, 1.0);
-    dir.position.set(12, 22, 14);
+    const dir = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    dir.position.set(14, 24, 16);
     scene.add(dir);
+    const rim = new THREE.DirectionalLight(0xbae6fd, 0.45);
+    rim.position.set(-12, 10, -18);
+    scene.add(rim);
 
     mats = buildMaterials();
     worldGroup = new THREE.Group();
@@ -394,15 +381,22 @@ const Hospital3D = (() => {
   }
 
   function buildVehicleMesh(v) {
-    // Cel-shaded anime vehicle with bold black ink outlines (faces +X driving LEFT -> RIGHT!)
+    // Realistic metallic painted 3D vehicles (faces +X driving LEFT -> RIGHT!)
     const g = new THREE.Group();
-    const paint = toonMat(v.color || 0xef4444);
-    const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 10);
+    const paint = pbrMat(v.color || 0xdc2626, 0.24, 0.42);
+    const rimMat = mats.chrome;
+    const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 16);
     wGeo.rotateX(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.36, 12);
+    hubGeo.rotateX(Math.PI / 2);
+    const addWheel = (wx, wz) => {
+      const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz);
+      const h = new THREE.Mesh(hubGeo, rimMat); h.position.set(wx, 0.42, wz);
+      g.add(w, h);
+    };
 
     if (v.kind === "truck") {
-      // Giant 18-Wheeler Semi-Truck (length ~6.2 units along X!)
-      const trailer = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.35, 2.25), mats.diaper);
+      const trailer = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.35, 2.25), pbrMat(0xf1f5f9, 0.42, 0.2));
       trailer.position.set(-0.9, 1.75, 0);
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.44, 0.42, 2.28), paint);
       stripe.position.set(-0.9, 1.55, 0);
@@ -412,13 +406,13 @@ const Hospital3D = (() => {
       hood.position.set(3.45, 1.0, 0);
       const glass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 1.8), mats.glassDoor);
       glass.position.set(3.16, 1.85, 0);
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 2.12), rimMat);
+      bumper.position.set(3.92, 0.56, 0);
       const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.32), mats.headlight);
       hlL.position.set(3.9, 0.85, -0.68);
       const hlR = hlL.clone(); hlR.position.z = 0.68;
-      g.add(trailer, stripe, cab, hood, glass, hlL, hlR);
-      [[-2.4, -1.05], [-2.4, 1.05], [-1.3, -1.05], [-1.3, 1.05], [2.1, -1.02], [2.1, 1.02], [3.4, -1.02], [3.4, 1.02]].forEach(([wx, wz]) => {
-        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
-      });
+      g.add(trailer, stripe, cab, hood, glass, bumper, hlL, hlR);
+      [[-2.4, -1.05], [-2.4, 1.05], [-1.3, -1.05], [-1.3, 1.05], [2.1, -1.02], [2.1, 1.02], [3.4, -1.02], [3.4, 1.02]].forEach(([wx, wz]) => addWheel(wx, wz));
     } else if (v.kind === "van") {
       const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.65, 2.0), paint);
       body.position.set(0, 1.22, 0);
@@ -428,136 +422,449 @@ const Hospital3D = (() => {
       hlL.position.set(1.94, 0.78, -0.65);
       const hlR = hlL.clone(); hlR.position.z = 0.65;
       g.add(body, wind, hlL, hlR);
-      [[-1.2, -0.98], [-1.2, 0.98], [1.2, -0.98], [1.2, 0.98]].forEach(([wx, wz]) => {
-        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
-      });
+      [[-1.2, -0.98], [-1.2, 0.98], [1.2, -0.98], [1.2, 0.98]].forEach(([wx, wz]) => addWheel(wx, wz));
     } else {
-      // Sleek Car or Yellow Taxi!
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.82, 1.85), paint);
-      chassis.position.set(0, 0.75, 0);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.68, 1.65), paint);
-      cabin.position.set(-0.15, 1.45, 0);
-      const wind = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 1.52), mats.glassDoor);
-      wind.position.set(0.68, 1.44, 0);
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.78, 1.85), paint);
+      chassis.position.set(0, 0.74, 0);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.62, 1.58), paint);
+      cabin.position.set(-0.15, 1.38, 0);
+      const wind = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.48), mats.glassDoor);
+      wind.position.set(0.66, 1.38, 0); wind.rotation.z = 0.25;
+      const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 1.46), mats.glassDoor);
+      rearGlass.position.set(-0.96, 1.36, 0); rearGlass.rotation.z = -0.25;
       const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.3), mats.headlight);
       hlL.position.set(1.58, 0.78, -0.62);
       const hlR = hlL.clone(); hlR.position.z = 0.62;
       const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.3), mats.taillight);
       tlL.position.set(-1.58, 0.78, -0.62);
       const tlR = tlL.clone(); tlR.position.z = 0.62;
-      g.add(chassis, cabin, wind, hlL, hlR, tlL, tlR);
+      g.add(chassis, cabin, wind, rearGlass, hlL, hlR, tlL, tlR);
       if (v.kind === "taxi") {
         const sign = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.62), mats.headlight);
-        sign.position.set(-0.1, 1.9, 0);
+        sign.position.set(-0.1, 1.8, 0);
         g.add(sign);
       }
-      [[-1.0, -0.9], [-1.0, 0.9], [1.0, -0.9], [1.0, 0.9]].forEach(([wx, wz]) => {
-        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
-      });
+      [[-1.0, -0.9], [-1.0, 0.9], [1.0, -0.9], [1.0, 0.9]].forEach(([wx, wz]) => addWheel(wx, wz));
     }
-    applyAnimeOutlines(g, 1.055);
     worldGroup.add(g);
     return g;
   }
 
-  function buildBabyMesh(swimmer) {
-    // HD-2.5D Shonen Anime Character Sprite in 3D World (matches cutscenes 1:1!)
-    const root = new THREE.Group();
+  // Helper: Builds a realistic smooth sculpted human head (sphere + ears + hair cap + hat mount)
+  function makeSculptedHead(radius, faceMat, hairMat, skinMat, hatType = "none") {
+    const g = new THREE.Group();
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 18), faceMat);
+    skull.scale.set(0.95, 1.03, 0.98);
+    // Rotate sphere so painted face UVs (u=0.5, +X) face straight forward (-Z)
+    skull.rotation.y = Math.PI / 2;
+    g.add(skull);
 
-    // Soft ground contact shadow + player-color anime ring so you spot yourself instantly!
-    const sh = new THREE.Mesh(
-      new THREE.CircleGeometry(0.92, 18),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34 })
-    );
+    // Sculpted ears on left & right
+    const earGeo = new THREE.SphereGeometry(radius * 0.22, 10, 8);
+    const earL = new THREE.Mesh(earGeo, skinMat);
+    earL.scale.set(0.45, 0.95, 0.75); earL.position.set(-radius * 0.92, -radius * 0.04, 0);
+    const earR = earL.clone(); earR.position.x = radius * 0.92;
+    g.add(earL, earR);
+
+    // Smooth sculpted hair cap wrapping crown & back of head (realistic from behind chase cam!)
+    if (hairMat) {
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.05, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        hairMat
+      );
+      cap.rotation.x = 0.28; // tilts back to cover back of skull cleanly
+      cap.position.set(0, radius * 0.05, radius * 0.04);
+      g.add(cap);
+    }
+
+    // Optional player-selected 3D hat cleanly fitted to head!
+    if (hatType && hatType !== "none") {
+      const hg = new THREE.Group();
+      hg.position.set(0, radius * 0.92, 0);
+      if (hatType === "crown") {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.72, radius * 0.65, radius * 0.36, 12), mats.goldGlow);
+        hg.add(band);
+      } else if (hatType === "tophat") {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.05, radius * 1.05, 0.05, 18), mats.shoeDark);
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.66, radius * 0.68, radius * 0.95, 18), mats.shoeDark);
+        top.position.y = radius * 0.48;
+        hg.add(brim, top);
+      } else if (hatType === "cowboy") {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.3, radius * 1.35, 0.06, 18), mats.caneWood);
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.62, radius * 0.76, radius * 0.55, 16), mats.caneWood);
+        crown.position.y = radius * 0.28;
+        hg.add(brim, crown);
+      } else if (hatType === "horns") {
+        const hGeo = new THREE.ConeGeometry(radius * 0.2, radius * 0.7, 12);
+        const hL = new THREE.Mesh(hGeo, mats.scarfRed); hL.position.set(-radius * 0.45, radius * 0.2, 0); hL.rotation.z = 0.32;
+        const hR = hL.clone(); hR.position.x = radius * 0.45; hR.rotation.z = -0.32;
+        hg.add(hL, hR);
+      }
+      g.add(hg);
+    }
+    return g;
+  }
+
+  // Helper: Realistic articulated capsule limb (pivot at top joint so swinging/crawling looks natural!)
+  function makeLimb(rTop, len, mat, endMat = null, endR = null) {
+    const pivot = new THREE.Group();
+    const seg = new THREE.Mesh(new THREE.CapsuleGeometry(rTop, len, 8, 14), mat);
+    seg.position.y = -len * 0.5 - rTop * 0.3;
+    pivot.add(seg);
+    if (endMat) {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(endR || rTop * 1.05, 12, 10), endMat);
+      tip.position.y = -len - rTop * 0.75;
+      pivot.add(tip);
+    }
+    return pivot;
+  }
+
+  // Helper: Detailed 3D spoked bicycle wheel (spins cleanly around X axis!)
+  function makeBikeWheel(radius = 0.46) {
+    const wg = new THREE.Group();
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.065, 12, 24), mats.tire);
+    tire.rotation.y = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.045, 0.025, 8, 24), mats.chrome);
+    rim.rotation.y = Math.PI / 2;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10), mats.bikeMetal);
+    hub.rotation.z = Math.PI / 2;
+    wg.add(tire, rim, hub);
+    const spokeGeo = new THREE.CylinderGeometry(0.01, 0.01, radius * 1.82, 5);
+    for (let i = 0; i < 6; i++) {
+      const sp = new THREE.Mesh(spokeGeo, mats.chrome);
+      sp.rotation.x = (i * Math.PI) / 6;
+      wg.add(sp);
+    }
+    return wg;
+  }
+
+  function buildBabyMesh(swimmer) {
+    // REALISTIC SCULPTED ARTICULATED 3D CHARACTERS (Baby -> Kid on Bike -> Elderly Walker -> Marble Tombstone!)
+    // Grounded cleanly on y = 0, facing forward (-Z) away from the 3rd-person chase cam — ZERO flat cutouts, ZERO Roblox cubes!
+    const root = new THREE.Group();
+    const accentMat = pbrMat(swimmer.color || "#0ea5e9", 0.55, 0.12);
+
+    // Soft realistic radial ground contact shadow + subtle player ring
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), mats.contactShadow);
     sh.rotation.x = -Math.PI / 2;
-    sh.position.y = 0.03;
+    sh.position.y = 0.02;
     root.add(sh);
 
     const colorRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.86, 1.08, 22),
-      new THREE.MeshBasicMaterial({ color: swimmer.color || "#5ef2ff", side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+      new THREE.RingGeometry(0.76, 0.9, 28),
+      new THREE.MeshBasicMaterial({ color: swimmer.color || "#5ef2ff", side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
     );
     colorRing.rotation.x = -Math.PI / 2;
-    colorRing.position.y = 0.05;
+    colorRing.position.y = 0.03;
     root.add(colorRing);
 
-    // Main HD-2.5D Anime Character Sprite (swaps seamlessly: Baby -> Kid Bike -> Elder -> R.I.P. Angel!)
-    const spMat = new THREE.SpriteMaterial({
-      map: mats.spriteTex.baby,
-      transparent: true,
-      alphaTest: 0.12
-    });
-    const charSprite = new THREE.Sprite(spMat);
-    charSprite.center.set(0.5, 0.02); // Bottom-anchored right on the 3D ground!
-    charSprite.scale.set(2.55, 2.55, 1);
-    root.add(charSprite);
+    // ==================== FORM 1: REALISTIC 3D CRAWLING BABY (Stages 3 & 4) ====================
+    const babyGrp = new THREE.Group();
+    // Organic rounded baby torso (CapsuleGeometry tilted smoothly forward toward head at -Z!)
+    const bTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.52, 12, 20), mats.skin);
+    bTorso.rotation.x = -Math.PI * 0.44;
+    bTorso.position.set(0, 0.56, 0.02);
+    babyGrp.add(bTorso);
 
-    // Anime Speed Boost Aura Ring around character when boosting!
+    // Soft sculpted white diaper wrapping lower torso + player-colored diaper trim
+    const diaper = new THREE.Mesh(new THREE.SphereGeometry(0.355, 20, 16), mats.diaper);
+    diaper.scale.set(1.02, 0.92, 1.15);
+    diaper.position.set(0, 0.52, 0.28);
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.045, 10, 22), accentMat);
+    belt.position.set(0, 0.56, 0.12);
+    babyGrp.add(diaper, belt);
+
+    // Realistic rounded baby head looking forward down the corridor (-Z)
+    const bHead = makeSculptedHead(0.36, mats.babyFace, mats.hairDark, mats.skin, swimmer.hat);
+    bHead.position.set(0, 0.88, -0.46);
+    bHead.rotation.x = -0.18; // slightly looking up ahead!
+    babyGrp.add(bHead);
+
+    // Subtle tear drops on cheeks when crying in hospital
+    const tearGeo = new THREE.SphereGeometry(0.045, 8, 8);
+    const tearL = new THREE.Mesh(tearGeo, mats.tearCyan); tearL.scale.set(0.7, 1.4, 0.7); tearL.position.set(-0.24, 0.82, -0.68);
+    const tearR = tearL.clone(); tearR.position.x = 0.24;
+    babyGrp.add(tearL, tearR);
+
+    // Articulated chubby crawling Arms (shoulder -> arm -> hand touching floor y = 0!)
+    const bArmL = makeLimb(0.105, 0.34, mats.skin, mats.skin, 0.11);
+    bArmL.position.set(-0.31, 0.62, -0.26);
+    const bArmR = makeLimb(0.105, 0.34, mats.skin, mats.skin, 0.11);
+    bArmR.position.set(0.31, 0.62, -0.26);
+
+    // Articulated bent crawling Legs (hip -> thigh -> knee + foot kicking behind!)
+    const makeBabyLeg = (side) => {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.28, 0.48, 0.34);
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.24, 8, 12), mats.skin);
+      thigh.position.set(0, -0.18, 0.04);
+      thigh.rotation.x = 0.22;
+      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.24, 8, 12), mats.skin);
+      shin.position.set(0, -0.34, 0.22);
+      shin.rotation.x = 1.25;
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mats.skin);
+      foot.scale.set(0.9, 0.75, 1.35);
+      foot.position.set(0, -0.38, 0.42);
+      hip.add(thigh, shin, foot);
+      return hip;
+    };
+    const bLegL = makeBabyLeg(-1);
+    const bLegR = makeBabyLeg(1);
+    babyGrp.add(bArmL, bArmR, bLegL, bLegR);
+    root.add(babyGrp);
+
+    // ==================== FORM 2: REALISTIC 3D KID ON A RACING BICYCLE (Stage 5) ====================
+    const bikeGrp = new THREE.Group();
+    bikeGrp.visible = false;
+
+    const wheelFront = makeBikeWheel(0.46);
+    wheelFront.position.set(0, 0.46, -0.82);
+    const wheelBack = makeBikeWheel(0.46);
+    wheelBack.position.set(0, 0.46, 0.78);
+    bikeGrp.add(wheelFront, wheelBack);
+
+    // Tubular metallic diamond bicycle frame
+    const frameTube = (p1, p2, r = 0.036, mat = mats.bikeFrame) => {
+      const a = new THREE.Vector3(...p1), b = new THREE.Vector3(...p2);
+      const len = a.distanceTo(b);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+      cyl.position.copy(a).add(b).multiplyScalar(0.5);
+      cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      return cyl;
+    };
+    bikeGrp.add(
+      frameTube([0, 0.46, 0.78], [0, 0.48, 0.08], 0.028, mats.bikeFrame),   // chainstay
+      frameTube([0, 0.46, 0.78], [0, 1.06, 0.24], 0.028, mats.bikeFrame),   // seatstay
+      frameTube([0, 0.48, 0.08], [0, 1.12, 0.26], 0.038, mats.bikeFrame),   // seat tube
+      frameTube([0, 0.48, 0.08], [0, 1.08, -0.58], 0.04, mats.bikeFrame),   // down tube
+      frameTube([0, 1.06, 0.24], [0, 1.12, -0.56], 0.036, mats.bikeFrame),  // top tube
+      frameTube([0, 0.46, -0.82], [0, 1.26, -0.52], 0.036, mats.bikeMetal), // front fork + stem
+      frameTube([-0.44, 1.28, -0.5], [0.44, 1.28, -0.5], 0.028, mats.chrome) // handlebars
+    );
+    // Rubber grips, saddle, front headlight, glowing rear taillight
+    const gripGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.16, 10);
+    gripGeo.rotateZ(Math.PI / 2);
+    const gripL = new THREE.Mesh(gripGeo, mats.tire); gripL.position.set(-0.42, 1.28, -0.5);
+    const gripR = gripL.clone(); gripR.position.x = 0.42;
+    const saddle = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.22, 8, 12), mats.tire);
+    saddle.rotation.x = Math.PI / 2; saddle.scale.set(1.1, 1, 0.55); saddle.position.set(0, 1.18, 0.28);
+    const tailL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), mats.taillight);
+    tailL.position.set(0, 1.12, 0.45);
+    const headL = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), mats.headlight);
+    headL.position.set(0, 1.22, -0.62);
+    bikeGrp.add(gripL, gripR, saddle, tailL, headL);
+
+    // Sculpted 3D Kid Rider leaning aerodynamically over the bike!
+    const rider = new THREE.Group();
+    const kTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.46, 10, 18), mats.jacketOrange);
+    kTorso.position.set(0, 1.56, 0.08);
+    kTorso.rotation.x = -0.38;
+    const backpack = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.26, 8, 14), accentMat);
+    backpack.scale.set(1.05, 1, 0.65);
+    backpack.position.set(0, 1.62, 0.34);
+    backpack.rotation.x = -0.38;
+    const kHead = makeSculptedHead(0.24, mats.docFace, mats.hairDark, mats.skin, "none");
+    kHead.position.set(0, 2.02, -0.14);
+    // Sculpted vented aerodynamic bicycle helmet!
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.275, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      accentMat
+    );
+    helmet.position.set(0, 0.04, 0);
+    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.05, 14, 1, false, -0.6, 1.2), mats.shoeDark);
+    visor.position.set(0, 0.08, -0.18);
+    kHead.add(helmet, visor);
+
+    // Arms reaching cleanly from shoulders to handlebar grips
+    const kArmL = frameTube([-0.24, 1.72, -0.02], [-0.41, 1.28, -0.5], 0.072, mats.jacketOrange);
+    const kArmR = frameTube([0.24, 1.72, -0.02], [0.41, 1.28, -0.5], 0.072, mats.jacketOrange);
+    const kHandL = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), mats.skin); kHandL.position.set(-0.41, 1.28, -0.5);
+    const kHandR = kHandL.clone(); kHandR.position.x = 0.41;
+
+    // Articulated pedaling legs!
+    const kLegL = makeLimb(0.095, 0.52, mats.denim, mats.sneakerWhite, 0.11);
+    kLegL.position.set(-0.19, 1.22, 0.18);
+    const kLegR = makeLimb(0.095, 0.52, mats.denim, mats.sneakerWhite, 0.11);
+    kLegR.position.set(0.19, 1.22, 0.18);
+
+    rider.add(kTorso, backpack, kHead, kArmL, kArmR, kHandL, kHandR, kLegL, kLegR);
+    bikeGrp.add(rider);
+    root.add(bikeGrp);
+
+    // ==================== FORM 3: REALISTIC 3D ELDERLY WALKER WITH CANE (Stage 6) ====================
+    const elderGrp = new THREE.Group();
+    elderGrp.visible = false;
+
+    // Slightly stooped tailored cardigan torso (LatheGeometry silhouette — zero cubes!)
+    const eTorsoPts = [
+      new THREE.Vector2(0.0, 0.0), new THREE.Vector2(0.27, 0.05),
+      new THREE.Vector2(0.31, 0.35), new THREE.Vector2(0.29, 0.72),
+      new THREE.Vector2(0.16, 0.88), new THREE.Vector2(0.0, 0.90)
+    ];
+    const eTorso = new THREE.Mesh(new THREE.LatheGeometry(eTorsoPts, 20), mats.cardigan);
+    eTorso.position.set(0, 0.96, 0.04);
+    eTorso.rotation.x = -0.18; // authentic gentle stooped posture!
+    const eScarf = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.065, 10, 20), mats.scarfRed);
+    eScarf.rotation.x = Math.PI / 2 - 0.15;
+    eScarf.position.set(0, 1.78, -0.05);
+    const eScarfTail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.38, 6, 10), mats.scarfRed);
+    eScarfTail.position.set(0.14, 1.56, 0.24);
+    eScarfTail.rotation.x = 0.28;
+    const eHead = makeSculptedHead(0.26, mats.elderFace, mats.hairSilver, mats.skinElder, swimmer.hat);
+    eHead.position.set(0, 2.04, -0.14);
+
+    // Articulated walking legs grounded at y = 0!
+    const eLegL = makeLimb(0.105, 0.74, mats.trousers, mats.shoeDark, 0.12);
+    eLegL.position.set(-0.15, 0.98, 0.04);
+    const eLegR = makeLimb(0.105, 0.74, mats.trousers, mats.shoeDark, 0.12);
+    eLegR.position.set(0.15, 0.98, 0.04);
+
+    // Articulated arms — Right arm carries curved wooden walking cane touching the ground!
+    const eArmL = makeLimb(0.085, 0.56, mats.cardigan, mats.skinElder, 0.08);
+    eArmL.position.set(-0.32, 1.72, -0.02);
+    const eArmR = makeLimb(0.085, 0.52, mats.cardigan, mats.skinElder, 0.08);
+    eArmR.position.set(0.32, 1.72, -0.02);
+    eArmR.rotation.x = 0.42;
+    const cane = new THREE.Group();
+    const caneShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.022, 1.15, 10), mats.caneWood);
+    caneShaft.position.set(0, -0.58, 0);
+    const caneHook = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.026, 8, 14, Math.PI), mats.caneWood);
+    caneHook.rotation.y = Math.PI / 2;
+    cane.add(caneShaft, caneHook);
+    cane.position.set(0.02, -0.58, -0.08);
+    cane.rotation.x = -0.42;
+    eArmR.add(cane);
+
+    elderGrp.add(eTorso, eScarf, eScarfTail, eHead, eLegL, eLegR, eArmL, eArmR);
+    root.add(elderGrp);
+
+    // ==================== FORM 4: REALISTIC MARBLE TOMBSTONE + GOLDEN HALO (Age 100 Finale) ====================
+    const ripGrp = new THREE.Group();
+    ripGrp.visible = false;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.26, 0.78), mats.granite);
+    plinth.position.y = 0.13;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.38, 0.36), mats.marble);
+    slab.position.y = 0.95;
+    const archTop = new THREE.Mesh(new THREE.CylinderGeometry(0.61, 0.61, 0.36, 22), mats.marble);
+    archTop.rotation.x = Math.PI / 2;
+    archTop.position.y = 1.64;
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.42), mats.ripPlaque);
+    plaque.position.set(0, 1.25, 0.19);
+    const plaqueBack = plaque.clone();
+    plaqueBack.rotation.y = Math.PI;
+    plaqueBack.position.z = -0.19;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.055, 12, 28), mats.goldGlow);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 2.65;
+    ripGrp.add(plinth, slab, archTop, plaque, plaqueBack, halo);
+    root.add(ripGrp);
+
+    // Subtle speed boost aura ring around character when boosting!
     const boostAura = new THREE.Mesh(
-      new THREE.TorusGeometry(1.15, 0.09, 8, 22),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82 })
+      new THREE.TorusGeometry(1.02, 0.06, 10, 28),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 })
     );
     boostAura.rotation.x = Math.PI / 2;
-    boostAura.position.set(0, 0.36, 0);
+    boostAura.position.set(0, 0.25, 0);
     boostAura.visible = false;
     root.add(boostAura);
 
-    // Shield bubble
+    // Translucent shield dome
     const shield = new THREE.Mesh(
-      new THREE.SphereGeometry(1.45, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x38ef7d, transparent: true, opacity: 0.22, wireframe: true })
+      new THREE.SphereGeometry(1.38, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x38ef7d, transparent: true, opacity: 0.18, wireframe: true })
     );
-    shield.position.set(0, 1.2, 0);
+    shield.position.set(0, 1.05, 0);
     shield.visible = false;
     root.add(shield);
 
     // Floating nameplate
     const label = makeNameSprite(swimmer.label, swimmer.color);
-    label.position.set(0, 3.35, 0);
+    label.position.set(0, 2.75, 0);
     root.add(label);
 
-    // Floating anime crying Katakana badge shown continuously while escaping the 3D hospital!
-    const cryBadge = makeNameSprite("😭 ギャー!! WAAAH!", "#38bdf8");
-    cryBadge.position.set(0, 2.75, 0);
-    cryBadge.scale.set(2.15, 0.52, 1);
+    // Floating crying badge shown while escaping the 3D hospital!
+    const cryBadge = makeNameSprite("😭 WAAAH!!", "#38bdf8");
+    cryBadge.position.set(0, 2.18, 0);
+    cryBadge.scale.set(1.85, 0.46, 1);
     cryBadge.visible = false;
     root.add(cryBadge);
 
     worldGroup.add(root);
-    return { root, charSprite, spMat, activeForm: "baby", boostAura, shield, label, cryBadge };
+    return {
+      root, babyGrp, bikeGrp, elderGrp, ripGrp, activeForm: "baby",
+      bHead, bArmL, bArmR, bLegL, bLegR, tearL, tearR,
+      wheelFront, wheelBack, kLegL, kLegR,
+      eArmL, eArmR, eLegL, eLegR, eScarfTail, halo,
+      boostAura, shield, label, cryBadge
+    };
   }
 
   function buildDoctorMesh(isNurse, isBoss = false) {
-    // HD-2.5D Lunging Shonen Anime Doctor / Giant Boss Sprite!
+    // REALISTIC SCULPTED ARTICULATED 3D HOSPITAL DOCTOR / NURSE / HEAD NURSE BOSS!
     const g = new THREE.Group();
-    const baseSize = isBoss ? 5.1 : 3.35;
+    const scale = isBoss ? 1.48 : 1.05;
 
-    const sh = new THREE.Mesh(
-      new THREE.CircleGeometry(isBoss ? 1.8 : 1.1, 16),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 })
-    );
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.1 * scale, 2.1 * scale), mats.contactShadow);
     sh.rotation.x = -Math.PI / 2;
-    sh.position.y = 0.03;
+    sh.position.y = 0.02;
     g.add(sh);
 
-    const spMat = new THREE.SpriteMaterial({
-      map: mats.spriteTex.doctor,
-      color: isBoss ? 0xffb4c8 : (isNurse ? 0xd8f3ff : 0xffffff),
-      transparent: true,
-      alphaTest: 0.12
-    });
-    const sp = new THREE.Sprite(spMat);
-    sp.center.set(0.5, 0.02);
-    sp.scale.set(baseSize, baseSize, 1);
-    g.add(sp);
+    const body = new THREE.Group();
+    body.scale.setScalar(scale);
 
-    const alert = makeNameSprite(isBoss ? "🚨 婦長 BOSS!" : (isNurse ? "👩‍⚕️ NURSE!" : "👨‍⚕️ DOCTOR!"), "#ef4444");
-    alert.position.set(0, baseSize + 0.55, 0);
-    alert.scale.set(isBoss ? 2.9 : 2.1, isBoss ? 0.72 : 0.52, 1);
+    // Flared tailored white lab coat (or pink/teal scrubs for Nurse/Boss) using smooth LatheGeometry!
+    const coatMat = isBoss ? mats.nursePink : (isNurse ? mats.scrubs : mats.coat);
+    const pantsMat = isBoss ? mats.coat : mats.scrubs;
+    const coatPts = [
+      new THREE.Vector2(0.0, 0.0), new THREE.Vector2(0.42, 0.04),
+      new THREE.Vector2(0.35, 0.55), new THREE.Vector2(0.33, 1.05),
+      new THREE.Vector2(0.18, 1.24), new THREE.Vector2(0.0, 1.26)
+    ];
+    const coat = new THREE.Mesh(new THREE.LatheGeometry(coatPts, 20), coatMat);
+    coat.position.y = 0.78;
+    body.add(coat);
+
+    // Realistic curved stethoscope around neck!
+    const steth = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 18), mats.shoeDark);
+    steth.rotation.x = Math.PI / 2 - 0.18;
+    steth.position.set(0, 1.98, 0.02);
+    body.add(steth);
+
+    // Smooth sculpted human head + glasses / nurse cap!
+    const head = makeSculptedHead(0.28, mats.docFace, isNurse ? mats.hairBrown : mats.hairDark, mats.skin, "none");
+    head.position.set(0, 2.26, 0);
+    if (isNurse || isBoss) {
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.12), mats.coat);
+      cap.position.set(0, 0.28, -0.02);
+      const redCross = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.14), mats.scarfRed);
+      const redCross2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.14), mats.scarfRed);
+      cap.add(redCross, redCross2);
+      head.add(cap);
+    }
+    body.add(head);
+
+    // Articulated striding legs & reaching arms grounded cleanly at y = 0!
+    const legL = makeLimb(0.11, 0.72, pantsMat, mats.sneakerWhite, 0.12);
+    legL.position.set(-0.17, 0.94, 0);
+    const legR = makeLimb(0.11, 0.72, pantsMat, mats.sneakerWhite, 0.12);
+    legR.position.set(0.17, 0.94, 0);
+
+    const armL = makeLimb(0.09, 0.62, coatMat, mats.skin, 0.085);
+    armL.position.set(-0.38, 1.88, 0);
+    const armR = makeLimb(0.09, 0.62, coatMat, mats.skin, 0.085);
+    armR.position.set(0.38, 1.88, 0);
+
+    body.add(legL, legR, armL, armR);
+    g.add(body);
+
+    const alert = makeNameSprite(isBoss ? "🚨 HEAD NURSE BOSS!" : (isNurse ? "👩‍⚕️ NURSE" : "👨‍⚕️ DOCTOR"), "#ef4444");
+    alert.position.set(0, 2.85 * scale + 0.35, 0);
+    alert.scale.set(isBoss ? 2.8 : 2.0, isBoss ? 0.68 : 0.5, 1);
     g.add(alert);
 
     worldGroup.add(g);
-    return { g, sp, baseSize };
+    return { g, body, armL, armR, legL, legR, scale };
   }
 
   function buildStretcherMesh() {
@@ -640,13 +947,12 @@ const Hospital3D = (() => {
     momBubble.position.set(0, 2.95, 1.2);
     momBubble.scale.set(2.9, 0.72, 1);
     // Delivery Room Doctor standing right beside the bed yelling to catch the runaway baby!
-    const docStand = new THREE.Group();
+    const docStand = buildDoctorMesh(false, false).g;
     docStand.position.set(2.8, 0, -1.2);
-    const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.4, 0.55), mats.coat); dTorso.position.y = 1.45;
-    const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), mats.skin); dHead.position.y = 2.48;
+    docStand.rotation.y = -0.6;
     const dBubble = makeNameSprite("👨‍⚕️ CATCH IT!!", "#f59e0b");
-    dBubble.position.set(0, 3.35, 0); dBubble.scale.set(2.4, 0.6, 1);
-    docStand.add(dTorso, dHead, dBubble);
+    dBubble.position.set(0, 3.65, 0); dBubble.scale.set(2.4, 0.6, 1);
+    docStand.add(dBubble);
     // Overhead round hospital delivery room lamp
     const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.1, 8), mats.chrome);
     lampStem.position.set(0, CEIL_Y - 1.05, 0);
@@ -1067,64 +1373,101 @@ const Hospital3D = (() => {
       const form = isRip ? "rip" : (isOld ? "elder" : (isKid ? "bike" : "baby"));
       if (bm.activeForm !== form) {
         bm.activeForm = form;
-        bm.spMat.map = mats.spriteTex[form];
-        bm.spMat.needsUpdate = true;
+        bm.babyGrp.visible = form === "baby";
+        bm.bikeGrp.visible = form === "bike";
+        bm.elderGrp.visible = form === "elder";
+        bm.ripGrp.visible = form === "rip";
+        bm.label.position.y = form === "baby" ? 2.2 : (form === "rip" ? 3.35 : 2.95);
       }
 
-      const baseScale = isRip ? 3.25 : (isKid ? 3.2 : (isOld ? 3.15 : 2.55));
+      const steerYaw = Math.max(-0.42, Math.min(0.42, -s.vy * 0.0014));
+      const bankRoll = Math.max(-0.22, Math.min(0.22, -s.vy * 0.0008));
+
       if (s.deadTimer > 0) {
-        // Hilarious airborne anime ragdoll spin when clipped by a car or semi-truck!
+        // Realistic airborne tumble when clipped by a highway car or semi-truck!
         const frac = s.deadTimer / 1.15;
         const arcY = Math.sin(frac * Math.PI) * 3.4;
         bm.root.position.set(to3DX(s.y), arcY, to3DZ(s.x));
-        bm.charSprite.scale.set(baseScale, baseScale, 1);
-        bm.spMat.rotation = s.spinAngle;
+        bm.babyGrp.rotation.set(s.spinAngle * 0.9, s.spinAngle * 0.7, s.spinAngle * 0.6);
       } else {
-        // Lively anime squash-and-stretch hop + lean into left/right steering!
-        const spdFreq = isKid ? 18 : (isOld ? 9 : 15);
-        const hopWave = Math.sin(elapsed * spdFreq + s.phase);
-        const bounceY = isRip ? (0.12 + Math.sin(elapsed * 3.5) * 0.14) : Math.abs(hopWave) * (isKid ? 0.16 : 0.22);
-        const stretchX = isRip ? 1 : (1 + hopWave * 0.065);
-        const stretchY = isRip ? 1 : (1 - hopWave * 0.055);
-        bm.root.position.set(to3DX(s.y), bounceY, to3DZ(s.x));
-        bm.charSprite.scale.set(baseScale * stretchX, baseScale * stretchY, 1);
+        bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
+        const activeGrp = bm[form + "Grp"];
         if (s.spinTimer > 0 && !isRip) {
-          bm.spMat.rotation = s.spinAngle;
-        } else if (!isRip) {
-          const lean = Math.max(-0.24, Math.min(0.24, -s.vy * 0.00095));
-          bm.spMat.rotation = lean + hopWave * (isOld ? 0.05 : 0.035);
+          activeGrp.rotation.set(0, s.spinAngle, 0);
+        } else if (isRip) {
+          activeGrp.rotation.set(0, 0, 0);
+          bm.halo.position.y = 2.65 + Math.sin(elapsed * 3.5) * 0.12;
+          bm.halo.rotation.z = elapsed * 1.4;
         } else {
-          bm.spMat.rotation = 0;
+          // Grounded upright 3D posture turning smoothly into steering direction!
+          activeGrp.rotation.set(0, steerYaw, isKid ? bankRoll : bankRoll * 0.35);
+        }
+
+        // Authentic per-stage skeletal limb animation!
+        if (form === "baby") {
+          const crawl = Math.sin(elapsed * 14 + s.phase);
+          bm.bArmL.rotation.x = crawl * 0.68;
+          bm.bArmR.rotation.x = -crawl * 0.68;
+          bm.bLegL.rotation.x = -crawl * 0.58;
+          bm.bLegR.rotation.x = crawl * 0.58;
+          bm.bHead.rotation.y = Math.sin(elapsed * 7 + s.phase) * 0.1;
+          bm.babyGrp.position.y = Math.abs(crawl) * 0.06;
+        } else if (form === "bike") {
+          const wheelSpd = Math.max(4, s.vx * 0.045);
+          bm.wheelFront.rotation.x -= wheelSpd * 0.016;
+          bm.wheelBack.rotation.x -= wheelSpd * 0.016;
+          const pedal = elapsed * 11 + s.phase;
+          bm.kLegL.rotation.x = Math.sin(pedal) * 0.45 - 0.15;
+          bm.kLegR.rotation.x = -Math.sin(pedal) * 0.45 - 0.15;
+          bm.bikeGrp.position.y = Math.abs(Math.sin(pedal)) * 0.03;
+        } else if (form === "elder") {
+          const step = Math.sin(elapsed * 7.5 + s.phase);
+          bm.eLegL.rotation.x = step * 0.48;
+          bm.eLegR.rotation.x = -step * 0.48;
+          bm.eArmL.rotation.x = -step * 0.38;
+          bm.eArmR.rotation.x = 0.42 + step * 0.18;
+          bm.eScarfTail.rotation.x = 0.28 + Math.sin(elapsed * 6) * 0.12;
+          bm.elderGrp.position.y = Math.abs(step) * 0.05;
         }
       }
-      const isCryingInHosp = !isKid && !isOld && !isRip && s.inHospital && !s.onRoad && !s.finished && s.deadTimer <= 0;
+
+      const isCryingInHosp = form === "baby" && s.inHospital && !s.onRoad && !s.finished && s.deadTimer <= 0;
+      bm.tearL.visible = isCryingInHosp;
+      bm.tearR.visible = isCryingInHosp;
       if (bm.boostAura) {
         const boostingNow = !isRip && (s.boosting || s.boostTimer > 0 || s.turboTimer > 0);
         bm.boostAura.visible = boostingNow;
         if (boostingNow) {
-          const pulse = 1 + Math.sin(elapsed * 24) * 0.16;
+          const pulse = 1 + Math.sin(elapsed * 22) * 0.12;
           bm.boostAura.scale.set(pulse, pulse, 1);
         }
       }
       if (bm.cryBadge) {
         bm.cryBadge.visible = isCryingInHosp;
         if (isCryingInHosp) {
-          bm.cryBadge.position.y = 2.68 + Math.abs(Math.sin(elapsed * 9 + s.phase)) * 0.25;
+          bm.cryBadge.position.y = 1.88 + Math.abs(Math.sin(elapsed * 8 + s.phase)) * 0.12;
         }
       }
       bm.shield.visible = s.shieldTimer > 0;
     }
 
-    // Sync patrolling HD-2.5D Anime Doctors & Nurses!
+    // Sync patrolling sculpted 3D Doctors & Nurses (facing oncoming racers +Z & striding smoothly!)
     for (const dm of doctorMeshes) {
       const stunned = dm.doc.stunTimer > 0;
-      const lunge = Math.abs(Math.sin(elapsed * 10 + dm.doc.ph));
-      dm.g.position.set(to3DX(dm.doc.y), stunned ? 0.45 : lunge * 0.25, to3DZ(dm.doc.x));
+      const stride = Math.sin(elapsed * 10 + dm.doc.ph);
+      const dirX = Math.cos(elapsed * dm.doc.spd + dm.doc.ph);
+      dm.g.position.set(to3DX(dm.doc.y), 0, to3DZ(dm.doc.x));
       if (stunned) {
-        dm.sp.material.rotation += 0.28;
+        dm.body.rotation.y += 0.24;
+        dm.body.rotation.z = 0.35;
       } else {
-        dm.sp.material.rotation = Math.cos(elapsed * dm.doc.spd + dm.doc.ph) * 0.12;
-        dm.sp.scale.set(dm.baseSize * (1 + lunge * 0.07), dm.baseSize * (1 - lunge * 0.04), 1);
+        dm.body.rotation.z = 0;
+        dm.body.rotation.y = Math.PI + (dirX >= 0 ? 0.42 : -0.42);
+        dm.legL.rotation.x = stride * 0.55;
+        dm.legR.rotation.x = -stride * 0.55;
+        dm.armL.rotation.x = 0.85 + stride * 0.35;
+        dm.armR.rotation.x = 0.85 - stride * 0.35;
+        dm.body.position.y = Math.abs(stride) * 0.06;
       }
     }
 
@@ -1147,16 +1490,22 @@ const Hospital3D = (() => {
       bm.mesh.position.z = to3DZ(vx);
     }
 
-    // Sync Giant Anime Head Nurse Boss
+    // Sync Giant Sculpted 3D Head Nurse Boss (facing oncoming babies +Z!)
     if (bossMesh && trackRef.hospitalBoss) {
       const hb = trackRef.hospitalBoss;
-      const lunge = Math.abs(Math.sin(elapsed * 9 + hb.ph));
-      bossMesh.g.position.set(to3DX(hb.y), hb.stunTimer > 0 ? 0.6 : lunge * 0.3, to3DZ(hb.x));
+      const stride = Math.sin(elapsed * 9 + hb.ph);
+      bossMesh.g.position.set(to3DX(hb.y), 0, to3DZ(hb.x));
       if (hb.stunTimer > 0) {
-        bossMesh.sp.material.rotation += 0.3;
+        bossMesh.body.rotation.y += 0.28;
+        bossMesh.body.rotation.z = 0.35;
       } else {
-        bossMesh.sp.material.rotation = Math.sin(elapsed * 6) * 0.1;
-        bossMesh.sp.scale.set(bossMesh.baseSize * (1 + lunge * 0.08), bossMesh.baseSize * (1 - lunge * 0.05), 1);
+        bossMesh.body.rotation.z = 0;
+        bossMesh.body.rotation.y = Math.PI + Math.sin(elapsed * 2.5) * 0.28;
+        bossMesh.legL.rotation.x = stride * 0.52;
+        bossMesh.legR.rotation.x = -stride * 0.52;
+        bossMesh.armL.rotation.x = 0.95 + stride * 0.35;
+        bossMesh.armR.rotation.x = 0.95 - stride * 0.35;
+        bossMesh.body.position.y = Math.abs(stride) * 0.08;
       }
     }
 

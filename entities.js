@@ -1177,64 +1177,92 @@ class Swimmer {
     ctx.rotate(drawAngle);
 
     if (this.isBaby) {
-      // ---- PHASE 2: STUDIO-GRADE SHONEN ANIME CRAWLING BABY SPRITE ----
-      const crawl = Math.sin(this.phase * 0.95);
+      // ---- PHASE 2: CLEAN, SOFT-SHADED HORIZONTAL CRAWLING BABY (Properly aligned & grounded!) ----
+      const crawl = Math.sin(this.phase * 0.85);
       const scale = isHuman ? 1.08 : 0.92;
       ctx.scale(scale, scale);
 
-      // Soft glowing player-color aura ring beneath the anime baby
       if (isHuman && tex) {
-        ctx.drawImage(this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan, -32, -32, 64, 64);
+        ctx.drawImage(this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan, -30, -30, 60, 60);
       }
 
-      if (animeBabySprite.complete && animeBabySprite.naturalWidth > 0) {
-        const sxSquash = 1 + crawl * 0.06;
-        const sySquash = 1 - crawl * 0.06;
-        const hopY = -Math.abs(crawl) * 3.5;
-        ctx.save();
-        ctx.translate(0, hopY);
-        ctx.scale(sxSquash, sySquash);
-        ctx.drawImage(animeBabySprite, -27, -27, 54, 54);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = "#ffe0c8";
-        ctx.strokeStyle = "#0b0f19";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 14, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-      }
+      // Far crawling arm & leg (shaded slightly deeper for natural depth)
+      ctx.strokeStyle = "#e0ad8e";
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-10, 4); ctx.lineTo(-15 - crawl * 6, 12);
+      ctx.moveTo(5, 3); ctx.lineTo(9 - crawl * 5, 12);
+      ctx.stroke();
 
-      // Draw chosen Hat right on the anime baby's head!
+      // Soft-shaded rounded torso + white cotton diaper
+      const skinGrad = ctx.createRadialGradient(2, -1, 2, 0, 2, 16);
+      skinGrad.addColorStop(0, "#ffe4cf");
+      skinGrad.addColorStop(1, "#e7b698");
+      ctx.fillStyle = skinGrad;
+      ctx.beginPath(); ctx.ellipse(-1, 2, 12.5, 8.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath(); ctx.ellipse(-8.5, 2, 7.6, 8.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = this.color; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-4, -5); ctx.lineTo(-4, 9); ctx.stroke();
+
+      // Near crawling arm & leg
+      ctx.strokeStyle = "#f7cfb6";
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      ctx.moveTo(-9, 5); ctx.lineTo(-14 + crawl * 7, 13);
+      ctx.moveTo(6, 4); ctx.lineTo(11 + crawl * 6, 13);
+      ctx.stroke();
+
+      // Soft-shaded rounded baby head with subtle hair, natural eye & rosy cheek
+      const headGrad = ctx.createRadialGradient(9, -6, 2, 11, -3, 12);
+      headGrad.addColorStop(0, "#ffe8d6");
+      headGrad.addColorStop(1, "#e4b294");
+      ctx.fillStyle = headGrad;
+      ctx.beginPath(); ctx.arc(11, -3, 10.6, 0, Math.PI * 2); ctx.fill();
+      // Natural soft dark hair cap
+      ctx.fillStyle = "#2b1911";
+      ctx.beginPath(); ctx.arc(9.5, -5, 9.8, Math.PI * 0.92, Math.PI * 1.92); ctx.fill();
+      // Soft cheek + expressive eye
+      ctx.fillStyle = "rgba(232, 125, 135, 0.38)";
+      ctx.beginPath(); ctx.arc(15, 0.5, 2.7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(15.6, -4, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#2b1b12";
+      ctx.beginPath(); ctx.arc(16.2, -4, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(15.7, -4.6, 0.65, 0, Math.PI * 2); ctx.fill();
+
+      // Draw chosen Hat right on the baby's head!
       if (this.hat && this.hat !== "none") {
         ctx.save();
-        ctx.translate(6, -15);
+        ctx.translate(10, -4);
         if (this.hat === "shades") {
           ctx.fillStyle = "#111827";
-          ctx.fillRect(0, 4, 10, 4.5);
+          ctx.fillRect(2, -4, 7, 4.5);
           ctx.fillStyle = "#5ef2ff";
-          ctx.fillRect(1, 5, 4, 2);
+          ctx.fillRect(3, -3, 4, 2);
         } else if (this.hat === "crown") {
           ctx.fillStyle = "#ffd166";
           ctx.beginPath();
-          ctx.moveTo(-6, -2); ctx.lineTo(-5, -11); ctx.lineTo(0, -6); ctx.lineTo(3, -12); ctx.lineTo(6, -6); ctx.lineTo(9, -10); ctx.lineTo(8, -2);
+          ctx.moveTo(-5, -8); ctx.lineTo(-4, -16); ctx.lineTo(0, -11); ctx.lineTo(3, -17); ctx.lineTo(6, -11); ctx.lineTo(8, -15); ctx.lineTo(7, -8);
           ctx.closePath(); ctx.fill();
         } else if (this.hat === "tophat") {
           ctx.fillStyle = "#1e293b";
-          ctx.fillRect(-7, -5, 15, 3);
-          ctx.fillRect(-5, -15, 11, 10);
+          ctx.fillRect(-6, -11, 14, 3);
+          ctx.fillRect(-4, -21, 10, 10);
           ctx.fillStyle = "#ff4d7d";
-          ctx.fillRect(-5, -7, 11, 2);
+          ctx.fillRect(-4, -13, 10, 2);
         } else if (this.hat === "cowboy") {
           ctx.fillStyle = "#b45309";
-          ctx.beginPath(); ctx.ellipse(1, -3, 13, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(1, -9, 12, 3.2, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = "#d97706";
-          ctx.fillRect(-5, -11, 12, 8);
+          ctx.fillRect(-5, -17, 12, 8);
         } else if (this.hat === "horns") {
           ctx.fillStyle = "#ef4444";
           ctx.beginPath();
-          ctx.moveTo(-3, -2); ctx.lineTo(-8, -12); ctx.lineTo(1, -4);
-          ctx.moveTo(4, -2); ctx.lineTo(10, -12); ctx.lineTo(1, -4);
+          ctx.moveTo(-2, -8); ctx.lineTo(-7, -17); ctx.lineTo(1, -10);
+          ctx.moveTo(4, -8); ctx.lineTo(10, -17); ctx.lineTo(1, -10);
           ctx.fill();
         }
         ctx.restore();
