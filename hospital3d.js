@@ -27,6 +27,7 @@ const Hospital3D = (() => {
   let doctorMeshes = [];
   let stretcherMeshes = [];
   let pickupMeshes = []; // { orb, mesh }
+  let vehicleMeshes = []; // { lane, v, mesh }
   let bossMesh = null;
   let exitDoorL = null;
   let exitDoorR = null;
@@ -149,6 +150,8 @@ const Hospital3D = (() => {
       cross: new THREE.MeshBasicMaterial({ map: crossTex }),
       ecg: new THREE.MeshBasicMaterial({ map: ecgTex }),
       exitSign: new THREE.MeshBasicMaterial({ map: signTex("EXIT →", "#16a34a", "#ffffff") }),
+      safeSign: new THREE.MeshBasicMaterial({ map: signTex("SAFE! FREEDOM!", "#16a34a", "#fef08a") }),
+      roadSign: new THREE.MeshBasicMaterial({ map: signTex("⚠ LOOK LEFT!", "#ca8a04", "#111827") }),
       wardSign: new THREE.MeshBasicMaterial({ map: signTex("MATERNITY", "#0284c7", "#ffffff") }),
       nurserySign: new THREE.MeshBasicMaterial({ map: signTex("NURSERY", "#db2777", "#ffffff") }),
       skin: new THREE.MeshStandardMaterial({ color: 0xffd5b8, roughness: 0.65 }),
@@ -161,7 +164,13 @@ const Hospital3D = (() => {
       coneYellow: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }),
       glassDoor: new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.52 }),
       grass: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 }),
-      road: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
+      sidewalk: new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.85 }),
+      road: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }),
+      tire: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }),
+      headlight: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      taillight: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+      dashWhite: new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
+      curbYellow: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 }),
       milkWhite: new THREE.MeshStandardMaterial({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.35, roughness: 0.2 }),
       padGlow: new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
     };
@@ -243,6 +252,7 @@ const Hospital3D = (() => {
     doctorMeshes = [];
     stretcherMeshes = [];
     pickupMeshes = [];
+    vehicleMeshes = [];
     rocketMeshes.length = 0;
     mineMeshes.length = 0;
     bossMesh = null;
@@ -250,6 +260,72 @@ const Hospital3D = (() => {
     exitDoorR = null;
     sirenRed = null;
     sirenBlue = null;
+  }
+
+  function buildVehicleMesh(v) {
+    // Faces +X (driving smoothly from LEFT -> RIGHT across the highway!)
+    const g = new THREE.Group();
+    const paint = new THREE.MeshStandardMaterial({ color: v.color || 0xef4444, roughness: 0.32, metalness: 0.35 });
+    const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 10);
+    wGeo.rotateX(Math.PI / 2);
+
+    if (v.kind === "truck") {
+      // Giant 18-Wheeler Semi-Truck (length ~6.2 units along X!)
+      const trailer = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.35, 2.25), mats.diaper);
+      trailer.position.set(-0.9, 1.75, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.44, 0.42, 2.28), paint);
+      stripe.position.set(-0.9, 1.55, 0);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.95, 2.1), paint);
+      cab.position.set(2.3, 1.45, 0);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.1, 1.95), paint);
+      hood.position.set(3.45, 1.0, 0);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 1.8), mats.glassDoor);
+      glass.position.set(3.16, 1.85, 0);
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.32), mats.headlight);
+      hlL.position.set(3.9, 0.85, -0.68);
+      const hlR = hlL.clone(); hlR.position.z = 0.68;
+      g.add(trailer, stripe, cab, hood, glass, hlL, hlR);
+      [[-2.4, -1.05], [-2.4, 1.05], [-1.3, -1.05], [-1.3, 1.05], [2.1, -1.02], [2.1, 1.02], [3.4, -1.02], [3.4, 1.02]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
+      });
+    } else if (v.kind === "van") {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.65, 2.0), paint);
+      body.position.set(0, 1.22, 0);
+      const wind = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 1.72), mats.glassDoor);
+      wind.position.set(1.92, 1.52, 0);
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.32), mats.headlight);
+      hlL.position.set(1.94, 0.78, -0.65);
+      const hlR = hlL.clone(); hlR.position.z = 0.65;
+      g.add(body, wind, hlL, hlR);
+      [[-1.2, -0.98], [-1.2, 0.98], [1.2, -0.98], [1.2, 0.98]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
+      });
+    } else {
+      // Sleek Car or Yellow Taxi!
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.82, 1.85), paint);
+      chassis.position.set(0, 0.75, 0);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.68, 1.65), paint);
+      cabin.position.set(-0.15, 1.45, 0);
+      const wind = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 1.52), mats.glassDoor);
+      wind.position.set(0.68, 1.44, 0);
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.3), mats.headlight);
+      hlL.position.set(1.58, 0.78, -0.62);
+      const hlR = hlL.clone(); hlR.position.z = 0.62;
+      const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.3), mats.taillight);
+      tlL.position.set(-1.58, 0.78, -0.62);
+      const tlR = tlL.clone(); tlR.position.z = 0.62;
+      g.add(chassis, cabin, wind, hlL, hlR, tlL, tlR);
+      if (v.kind === "taxi") {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.62), mats.headlight);
+        sign.position.set(-0.1, 1.9, 0);
+        g.add(sign);
+      }
+      [[-1.0, -0.9], [-1.0, 0.9], [1.0, -0.9], [1.0, 0.9]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(wGeo, mats.tire); w.position.set(wx, 0.42, wz); g.add(w);
+      });
+    }
+    worldGroup.add(g);
+    return g;
   }
 
   function buildBabyMesh(swimmer) {
@@ -426,15 +502,18 @@ const Hospital3D = (() => {
     logicalH = H;
     clearWorld();
 
-    const hospLen = Math.max(40, (track.finishX - track.hospitalX) * SCALE_Z);
+    const hospLen = Math.max(36, (track.exitX - track.hospitalX) * SCALE_Z);
+    const total3DLen = Math.max(hospLen + 40, (track.finishX - track.hospitalX) * SCALE_Z);
+    const exitZ = -hospLen;
+    const finishZ = -total3DLen;
 
-    // 1. Hospital Corridor Floor, Walls, Ceiling
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 14), mats.floor);
+    // 1. Hospital Corridor Floor, Walls, Ceiling (0 -> exitZ)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 10), mats.floor);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, -hospLen / 2 + 4);
     worldGroup.add(floor);
 
-    const wallGeo = new THREE.PlaneGeometry(hospLen + 14, CEIL_Y);
+    const wallGeo = new THREE.PlaneGeometry(hospLen + 10, CEIL_Y);
     const leftWall = new THREE.Mesh(wallGeo, mats.wall);
     leftWall.rotation.y = Math.PI / 2;
     leftWall.position.set(-WALL_X, CEIL_Y / 2, -hospLen / 2 + 4);
@@ -443,7 +522,7 @@ const Hospital3D = (() => {
     rightWall.position.set(WALL_X, CEIL_Y / 2, -hospLen / 2 + 4);
     worldGroup.add(leftWall, rightWall);
 
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 14), mats.ceil);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, hospLen + 10), mats.ceil);
     ceil.rotation.x = Math.PI / 2;
     ceil.position.set(0, CEIL_Y, -hospLen / 2 + 4);
     worldGroup.add(ceil);
@@ -455,27 +534,23 @@ const Hospital3D = (() => {
     const ecgGeo = new THREE.PlaneGeometry(2.2, 1.15);
     const crossGeo = new THREE.PlaneGeometry(1.5, 1.5);
 
-    for (let z = -4; z > -hospLen + 6; z -= 14) {
-      // Overhead fluorescent light
+    for (let z = -4; z > exitZ + 6; z -= 14) {
       const fl = new THREE.Mesh(lightGeo, mats.lightStrip);
       fl.position.set(0, CEIL_Y - 0.08, z);
       worldGroup.add(fl);
 
-      // Left & Right hospital ward doors
       const dL = new THREE.Mesh(doorGeo, mats.doorWood);
       dL.position.set(-WALL_X + 0.1, 2.15, z - 2);
       const dR = new THREE.Mesh(doorGeo, mats.doorWood);
       dR.position.set(WALL_X - 0.1, 2.15, z - 6);
       worldGroup.add(dL, dR);
 
-      // Hanging green EXIT sign every 28 units
       if (Math.abs(Math.round(z)) % 28 < 14) {
         const ex = new THREE.Mesh(signGeo, mats.exitSign);
         ex.position.set(0, CEIL_Y - 0.85, z);
         worldGroup.add(ex);
       }
 
-      // Wall Red Cross + Glowing ECG Monitor
       const cr = new THREE.Mesh(crossGeo, mats.cross);
       cr.rotation.y = Math.PI / 2;
       cr.position.set(-WALL_X + 0.12, 4.5, z - 7);
@@ -484,15 +559,13 @@ const Hospital3D = (() => {
       mon.position.set(WALL_X - 0.12, 4.1, z - 1);
       worldGroup.add(cr, mon);
 
-      // Ward signs above doors
       const ws = new THREE.Mesh(signGeo, Math.abs(z) % 28 < 14 ? mats.wardSign : mats.nurserySign);
       ws.rotation.y = Math.PI / 2;
       ws.position.set(-WALL_X + 0.15, 4.9, z - 2);
       worldGroup.add(ws);
     }
 
-    // 3. GIANT GLASS HOSPITAL EXIT DOORS + SUNNY OUTSIDE WORLD + 3D AMBULANCE!
-    const exitZ = -hospLen;
+    // 3. GIANT GLASS HOSPITAL EXIT DOORS AT exitZ!
     const headerBar = new THREE.Mesh(new THREE.BoxGeometry(WALL_X * 2, 1.7, 0.8), mats.doorFrame);
     headerBar.position.set(0, CEIL_Y - 0.85, exitZ);
     worldGroup.add(headerBar);
@@ -501,40 +574,121 @@ const Hospital3D = (() => {
     bigExit.position.set(0, CEIL_Y - 0.85, exitZ + 0.45);
     worldGroup.add(bigExit);
 
-    // Sliding glass doors (open automatically as you approach!)
     exitDoorL = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.5, 0.2), mats.glassDoor);
     exitDoorL.position.set(-2.25, 2.75, exitZ);
     exitDoorR = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.5, 0.2), mats.glassDoor);
     exitDoorR.position.set(2.25, 2.75, exitZ);
     worldGroup.add(exitDoorL, exitDoorR);
 
-    // Sunny outside lawn, road, and parked 3D Ambulance!
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(90, 65), mats.grass);
-    grass.rotation.x = -Math.PI / 2;
-    grass.position.set(0, -0.04, exitZ - 32);
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(90, 12), mats.road);
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0.01, exitZ - 14);
-    worldGroup.add(grass, road);
+    // Hospital Exterior Sidewalk & Parked Ambulance on the right shoulder
+    const sidewalkOut = new THREE.Mesh(new THREE.PlaneGeometry(90, 9), mats.sidewalk);
+    sidewalkOut.rotation.x = -Math.PI / 2;
+    sidewalkOut.position.set(0, 0.01, exitZ - 4.5);
+    worldGroup.add(sidewalkOut);
 
-    // Parked 3D Ambulance right outside the hospital exit!
+    // Yellow "LOOK LEFT!" Road Warning Sign right outside the hospital!
+    const warnPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.2, 8), mats.chrome);
+    warnPost.position.set(-7.5, 1.6, exitZ - 6.8);
+    const warnSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.15), mats.roadSign);
+    warnSign.position.set(-7.5, 3.2, exitZ - 6.68);
+    worldGroup.add(warnPost, warnSign);
+
+    // Parked 3D Ambulance on the hospital driveway shoulder!
     const amb = new THREE.Group();
-    amb.position.set(5.2, 0, exitZ - 12);
-    amb.rotation.y = -0.35;
-    const ambBody = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.9, 2.9), mats.diaper);
-    ambBody.position.y = 1.9;
-    const ambStripe = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.45, 2.96), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    ambStripe.position.y = 1.5;
-    const ambCab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.1, 2.7), mats.diaper);
-    ambCab.position.set(-3.8, 1.5, 0);
-    const ambWind = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.9, 2.3), mats.glassDoor);
-    ambWind.position.set(-4.76, 1.95, 0);
-    sirenRed = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.8), new THREE.MeshBasicMaterial({ color: 0xff2244 }));
-    sirenRed.position.set(-3.4, 2.72, -0.55);
-    sirenBlue = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-    sirenBlue.position.set(-3.4, 2.72, 0.55);
+    amb.position.set(11.5, 0, exitZ - 4.2);
+    amb.rotation.y = -0.25;
+    const ambBody = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.6, 2.6), mats.diaper);
+    ambBody.position.y = 1.75;
+    const ambStripe = new THREE.Mesh(new THREE.BoxGeometry(5.86, 0.42, 2.66), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    ambStripe.position.y = 1.4;
+    const ambCab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.9, 2.45), mats.diaper);
+    ambCab.position.set(-3.4, 1.38, 0);
+    const ambWind = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.85, 2.1), mats.glassDoor);
+    ambWind.position.set(-4.26, 1.8, 0);
+    sirenRed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.72), new THREE.MeshBasicMaterial({ color: 0xff2244 }));
+    sirenRed.position.set(-3.1, 2.48, -0.5);
+    sirenBlue = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.72), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    sirenBlue.position.set(-3.1, 2.48, 0.5);
     amb.add(ambBody, ambStripe, ambCab, ambWind, sirenRed, sirenBlue);
     worldGroup.add(amb);
+
+    // 4. STAGE 4: LENGTHY 3D MULTI-LANE HIGHWAY (exitZ - 9 -> finishZ + 4)!
+    const roadLen = Math.max(20, (track.finishX - track.exitX) * SCALE_Z - 10);
+    const roadMidZ = exitZ - 8.5 - roadLen / 2;
+    const highway = new THREE.Mesh(new THREE.PlaneGeometry(92, roadLen + 2), mats.road);
+    highway.rotation.x = -Math.PI / 2;
+    highway.position.set(0, 0, roadMidZ);
+    worldGroup.add(highway);
+
+    // Playable Crosswalk Yellow Side Curbs guiding babies straight across the lengthy highway!
+    const curbL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, roadLen + 2), mats.curbYellow);
+    curbL.position.set(-WALL_X + 0.5, 0.09, roadMidZ);
+    const curbR = curbL.clone();
+    curbR.position.x = WALL_X - 0.5;
+    worldGroup.add(curbL, curbR);
+
+    // Safe Green/Concrete Center Median Island halfway across the lengthy highway!
+    if (track.medianX) {
+      const medZ = to3DZ(track.medianX);
+      const med = new THREE.Mesh(new THREE.BoxGeometry(92, 0.22, 6.2), mats.sidewalk);
+      med.position.set(0, 0.11, medZ);
+      const medGrass = new THREE.Mesh(new THREE.BoxGeometry(90, 0.26, 3.6), mats.grass);
+      medGrass.position.set(0, 0.13, medZ);
+      worldGroup.add(med, medGrass);
+    }
+
+    // Crisp White Dashed Lane Dividers + 3D Cars, Taxis, Vans & Semi-Trucks!
+    if (track.roadLanes) {
+      const dashGeo = new THREE.PlaneGeometry(2.6, 0.24);
+      for (const lane of track.roadLanes) {
+        const lz = to3DZ(lane.x);
+        // Dashed lane border line
+        for (let dx = -34; dx <= 34; dx += 6.2) {
+          const d = new THREE.Mesh(dashGeo, mats.dashWhite);
+          d.rotation.x = -Math.PI / 2;
+          d.position.set(dx, 0.03, lz + 4.4);
+          worldGroup.add(d);
+        }
+        // Build every 3D vehicle in this lane!
+        for (const v of lane.vehicles) {
+          const vm = buildVehicleMesh(v);
+          vm.position.set(0, 0, lz);
+          vehicleMeshes.push({ lane, v, mesh: vm });
+        }
+      }
+    }
+
+    // 5. THE SAFE FAR SIDE: Sunny Green Park, Curb, Trees & GOLDEN FREEDOM FINISH ARCHWAY!
+    const safePark = new THREE.Mesh(new THREE.PlaneGeometry(110, 56), mats.grass);
+    safePark.rotation.x = -Math.PI / 2;
+    safePark.position.set(0, 0.02, finishZ - 24);
+    const safeWalk = new THREE.Mesh(new THREE.PlaneGeometry(110, 6), mats.sidewalk);
+    safeWalk.rotation.x = -Math.PI / 2;
+    safeWalk.position.set(0, 0.04, finishZ + 1.5);
+    worldGroup.add(safePark, safeWalk);
+
+    // Golden/Green Victory Finish Archway on the safe side of the highway!
+    const pillarGeo = new THREE.BoxGeometry(0.9, 6.8, 0.9);
+    const pMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.45, roughness: 0.3 });
+    const pL = new THREE.Mesh(pillarGeo, pMat); pL.position.set(-7.6, 3.4, finishZ);
+    const pR = new THREE.Mesh(pillarGeo, pMat); pR.position.set(7.6, 3.4, finishZ);
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(16.4, 1.5, 0.9), pMat);
+    archTop.position.set(0, 6.7, finishZ);
+    const safeBanner = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 1.6), mats.safeSign);
+    safeBanner.position.set(0, 6.7, finishZ + 0.52);
+    worldGroup.add(pL, pR, archTop, safeBanner);
+
+    // Cheerful low-poly park trees on the safe side!
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
+    [-14, -9.5, 9.5, 14, -12, 12].forEach((tx, i) => {
+      const tz = finishZ - 5 - (i % 3) * 6.5;
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 2.2, 8), trunkMat);
+      tr.position.set(tx, 1.1, tz);
+      const lf = new THREE.Mesh(new THREE.ConeGeometry(1.8, 3.8, 8), leafMat);
+      lf.position.set(tx, 3.6, tz);
+      worldGroup.add(tr, lf);
+    });
 
     // 4. Phase 3 Wet-Floor Puddles + Yellow Caution Cones
     if (track.puddles) {
@@ -669,6 +823,12 @@ const Hospital3D = (() => {
       sm.mesh.position.set(to3DX(sm.st.y), 0, to3DZ(sm.st.x));
     }
 
+    // Sync Stage 4 Highway Cars, Taxis, Vans & Semi-Trucks crossing LEFT -> RIGHT!
+    for (const vm of vehicleMeshes) {
+      const vy = -240 + ((vm.v.offset + elapsed * vm.lane.speed) % vm.lane.span);
+      vm.mesh.position.x = to3DX(vy);
+    }
+
     // Sync Boss Head Nurse Ratchet
     if (bossMesh && trackRef.hospitalBoss) {
       const hb = trackRef.hospitalBoss;
@@ -733,10 +893,10 @@ const Hospital3D = (() => {
       }
     }
 
-    // Auto-slide Hospital Exit Doors open as any baby approaches the exit!
+    // Auto-slide Hospital Exit Doors open as any baby approaches track.exitX!
     if (exitDoorL && exitDoorR && focusSwimmer) {
-      const distToExit = trackRef.finishX - focusSwimmer.x;
-      const openAmt = Math.max(0, Math.min(1, 1 - distToExit / 520));
+      const distToExit = trackRef.exitX - focusSwimmer.x;
+      const openAmt = Math.max(0, Math.min(1, 1 - distToExit / 480));
       exitDoorL.position.x = -2.25 - openAmt * 3.8;
       exitDoorR.position.x = 2.25 + openAmt * 3.8;
     }
@@ -748,13 +908,16 @@ const Hospital3D = (() => {
       sirenBlue.material.color.setHex(flash ? 0x0c4a6e : 0x38bdf8);
     }
 
-    // Smooth 3rd-person Chase Camera behind the crawling baby!
+    // Smooth 3rd-person Chase Camera (pulls slightly higher on the Highway so oncoming LEFT traffic is super clear!)
     const fx = focusSwimmer ? to3DX(focusSwimmer.y) : 0;
     const fz = focusSwimmer ? to3DZ(focusSwimmer.x) : 0;
+    const onHighway = focusSwimmer && focusSwimmer.x >= trackRef.exitX - 80;
     const sx = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
     const sy = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
-    camera.position.set(fx * 0.72 + sx, 4.45 + sy, fz + 7.2);
-    camera.lookAt(fx * 0.55, 1.05, fz - 12.0);
+    const camY = onHighway ? 7.2 : 4.45;
+    const camBack = onHighway ? 9.6 : 7.2;
+    camera.position.set(fx * 0.62 + sx, camY + sy, fz + camBack);
+    camera.lookAt(fx * 0.48, 0.95, fz - (onHighway ? 15.0 : 12.0));
 
     renderer.render(scene, camera);
   }

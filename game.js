@@ -420,6 +420,7 @@
   const eventsApi = {
     get isMultiplayer() { return isMultiplayer; },
     get chaosEvent() { return activeChaosEvent; },
+    get elapsed() { return elapsed; },
     burst,
     callout: addCallout,
     spawnRocket,
@@ -430,7 +431,14 @@
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
         BioAudio.babyMorph();
         shakeMag = Math.max(shakeMag, 9);
-        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE IN 3D! 🚨", 4000);
+        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE TO THE EXIT! 🚨", 4000);
+      }
+    },
+    onEnterRoad: (sw) => {
+      if (sw.isPlayer) {
+        BioAudio.honk();
+        shakeMag = Math.max(shakeMag, 7);
+        showHospitalBanner("🚗 ESCAPED HOSPITAL! WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4800);
       }
     }
   };
@@ -438,7 +446,7 @@
   function startMatch({ multiplayer, seed, trackLength, aiFill, roster, hospitalOnly = false }) {
     isMultiplayer = multiplayer;
     if (!multiplayer) lastSoloHospitalOnly = Boolean(hospitalOnly);
-    track = generateTrack(seed, trackLength || 11200, H);
+    track = generateTrack(seed, trackLength || 12800, H);
     swimmers = [];
     remoteMap = {};
     rockets = [];
@@ -686,9 +694,9 @@
     const total = serverResults.length || (currentRoom ? currentRoom.players.length : 1);
     const myPlace = myRow && myRow.place ? ordinal(myRow.place) : null;
 
-    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Escaped the Hospital! 🏥👶☀️";
-    else if (myPlace) ui.endTitle.textContent = `Escaped in ${myPlace} Place! 🏥👶☀️`;
-    else ui.endTitle.textContent = "Escaped St. Sprint Hospital! 🏥👶☀️";
+    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Crossed the Highway Safe! 🚗👶🏡";
+    else if (myPlace) ui.endTitle.textContent = `Made It Across in ${myPlace} Place! 🚗👶🏡`;
+    else ui.endTitle.textContent = "Made It Safely Across the Highway! 🚗👶🏡";
 
     const myTimeStr = myRow && myRow.time ? `${myRow.time.toFixed(2)}s` : `${player.finishTime.toFixed(2)}s`;
     ui.endStats.textContent = allFinished || finCount >= total
@@ -1158,6 +1166,10 @@
     rctx.fillStyle = "#ef4444";
     rctx.fillRect(hospMarkerX - 1, 8, 2, 6);
     rctx.fillRect(hospMarkerX - 3, 10, 6, 2);
+
+    const exitMarkerX = 6 + (track.exitX / track.finishX) * (radar.width - 14);
+    rctx.fillStyle = "#facc15";
+    rctx.fillRect(exitMarkerX - 2, 5, 4, 12);
 
     for (const s of swimmers) {
       const pct = Math.max(0, Math.min(1, s.x / track.length));
@@ -1953,12 +1965,12 @@
   }
 
   document.getElementById("btn-solo").onclick = () => {
-    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: false, roster: [] });
+    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 12800, aiFill: true, hospitalOnly: false, roster: [] });
   };
   const btnSoloHosp = document.getElementById("btn-solo-hospital");
   if (btnSoloHosp) {
     btnSoloHosp.onclick = () => {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: true, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 12800, aiFill: true, hospitalOnly: true, roster: [] });
     };
   }
   ui.btnSkipCd.onclick = () => {
@@ -2022,7 +2034,7 @@
   document.getElementById("btn-again").onclick = () => {
     ui.specBar.classList.add("hidden");
     if (!isMultiplayer) {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 12800, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
     } else if (currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     } else {
@@ -2044,7 +2056,7 @@
   };
   document.getElementById("btn-restart").onclick = () => {
     if (!isMultiplayer && state !== "menu") {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 11200, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 12800, aiFill: true, hospitalOnly: lastSoloHospitalOnly, roster: [] });
     } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
       MicroNet.send({ t: "lobby" });
     }
