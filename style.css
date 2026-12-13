@@ -3,16 +3,25 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #050d17;
   color: #eaf8ff;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .shell {
-  width: 100vw;
-  height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: var(--app-h, 100dvh);
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow: hidden;
 }
 
 .hud {
@@ -87,14 +96,17 @@ html, body {
   overflow: hidden;
   background: #04101c;
   touch-action: none;
+  overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #canvas {
   display: block;
   width: 100%;
   height: 100%;
   background: #04101c;
+  touch-action: none;
 }
 
 .countdown {
@@ -105,7 +117,7 @@ html, body {
   justify-content: center;
   background: rgba(3, 12, 22, 0.72);
   backdrop-filter: blur(4px);
-  z-index: 4;
+  z-index: 20;
   padding: 16px;
 }
 .countdown.final-3 {
@@ -340,77 +352,106 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
   background: linear-gradient(90deg, #ffd166, #ff9f43, #ff4fd8);
 }
 
-/* Mobile Touch Controls (Virtual Joystick + Right Action Buttons) */
+/* Mobile Touch Controls (Floating Left-Half Analog Stick + Right Action Buttons) */
 .touch-hud {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 4;
+  z-index: 12;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.joy-zone {
+  position: absolute;
+  left: max(22px, env(safe-area-inset-left));
+  top: 56px;
+  bottom: 0;
+  width: 48%;
+  pointer-events: auto;
+  touch-action: none;
 }
 .joy-base {
   position: absolute;
-  left: 20px;
-  bottom: 22px;
-  width: 122px;
-  height: 122px;
+  left: 22px;
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px));
+  width: 124px;
+  height: 124px;
   border-radius: 50%;
   background: rgba(8, 26, 42, 0.52);
-  border: 2px solid rgba(94, 242, 255, 0.5);
-  box-shadow: 0 0 22px rgba(94, 242, 255, 0.2);
-  pointer-events: auto;
+  border: 2.5px solid rgba(94, 242, 255, 0.62);
+  box-shadow: 0 0 24px rgba(94, 242, 255, 0.25);
+  pointer-events: none;
   touch-action: none;
+}
+.joy-base.active {
+  background: rgba(8, 26, 42, 0.72);
+  border-color: #5ef2ff;
+  box-shadow: 0 0 28px rgba(94, 242, 255, 0.48);
 }
 .joy-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 52px;
-  height: 52px;
-  margin: -26px 0 0 -26px;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
   border-radius: 50%;
   background: radial-gradient(circle, #a8f8ff, #00c6d7);
-  border: 2px solid #ffffff;
-  box-shadow: 0 4px 16px rgba(0, 210, 211, 0.55);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 210, 211, 0.6);
   pointer-events: none;
 }
 .touch-right {
   position: absolute;
-  right: 20px;
-  bottom: 22px;
+  right: max(26px, calc(env(safe-area-inset-right) + 18px));
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px));
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: 14px;
   pointer-events: auto;
+  touch-action: none;
 }
 .t-btn {
-  width: 78px;
-  height: 78px;
+  width: 82px;
+  height: 82px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.75);
+  border: 2.5px solid rgba(255, 255, 255, 0.8);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 1.35rem;
+  font-size: 1.4rem;
   font-weight: 900;
   color: #061522;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
 }
-.t-btn small { font-size: 0.62rem; font-weight: 900; letter-spacing: 0.06em; }
+.t-btn small { font-size: 0.62rem; font-weight: 900; letter-spacing: 0.06em; pointer-events: none; }
 .t-boost { background: radial-gradient(circle, #fff3b8, #ffd166); }
-.t-boost.pressed { transform: scale(0.92); filter: brightness(1.15); box-shadow: 0 0 22px #ffd166; }
+.t-boost.pressed { transform: scale(0.92); filter: brightness(1.15); box-shadow: 0 0 24px #ffd166; }
 .t-fire { background: radial-gradient(circle, #ffd5c2, #ff5e3a); color: #1b0603; }
 .t-fire.pressed { transform: scale(0.92); }
 
-@media (max-width: 760px), (pointer: coarse) {
-  .hud { padding: 5px 8px; gap: 5px; }
-  .title { display: none; }
-  .radar-wrap { max-width: 170px; min-width: 110px; }
-  .emote-bar { bottom: auto; top: 10px; left: 10px; }
-  .boost-hud { bottom: auto; top: 10px; right: 10px; width: 150px; padding: 5px 8px; }
+@media (max-width: 960px), (pointer: coarse) {
+  .hud { padding: 3px 8px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; min-height: 32px; }
+  .title, #btn-fps-cap, #btn-memes, #btn-full, #btn-guide, .stamina-wrap { display: none; }
+  .radar-wrap { max-width: 140px; min-width: 78px; }
+  .pill, .btn-sm { padding: 2px 6px; font-size: 0.7rem; white-space: nowrap; }
+  .emote-bar { display: none !important; }
+  .chaos-banner { top: 8px; font-size: 0.72rem; padding: 4px 10px; max-width: 58vw; }
+  .boost-hud { bottom: auto; top: 6px; right: 8px; width: 122px; padding: 4px 7px; }
+  .boost-hud-top { font-size: 0.68rem; margin-bottom: 3px; }
+  .boost-hud-track { height: 7px; }
   .boost-hud-lbl small { display: none; }
+  .joy-base { width: 102px; height: 102px; left: 16px; bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px)); }
+  .joy-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .touch-right { right: max(16px, calc(env(safe-area-inset-right) + 12px)); bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px)); gap: 10px; }
+  .t-btn { width: 68px; height: 68px; font-size: 1.2rem; }
 }
 
 .hat-row {
@@ -516,7 +557,7 @@ kbd.k-wide { padding: 3px 10px; font-size: 0.76rem; }
   display: flex; align-items: center; justify-content: center;
   background: rgba(4, 12, 22, 0.76);
   backdrop-filter: blur(5px);
-  z-index: 5;
+  z-index: 25;
   padding: 12px;
 }
 .hidden { display: none !important; }
@@ -525,6 +566,8 @@ kbd.k-wide { padding: 3px 10px; font-size: 0.76rem; }
   width: min(560px, 96%);
   max-height: 94%;
   overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   background: rgba(9, 24, 38, 0.96);
   border: 1px solid rgba(94, 242, 255, 0.35);
   border-radius: 16px;

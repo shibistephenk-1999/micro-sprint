@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Micro Sprint — Global Multiplayer Bio-Racer</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -28,6 +28,7 @@
           <div class="stamina-bar"><div id="stamina-p1"></div></div>
         </div>
         <span class="pill rocket-pill hidden" id="hud-rocket" title="Left Click, Space, or R to use active gadget">🚀 ROCKET [Click/Space/R]</span>
+        <button class="btn-sm" id="btn-touch-toggle" type="button" title="Toggle On-Screen Touch Controls">📱 Pad</button>
         <button class="btn-sm" id="btn-memes" type="button" title="Toggle Meme Background">🖼️ Memes: ON</button>
         <button class="btn-sm" id="btn-guide" type="button" title="Controls & How to Play">? Guide</button>
         <button class="btn-sm" id="btn-full" type="button" title="Toggle Fullscreen">⛶ Full</button>
@@ -61,10 +62,12 @@
         </div>
       </div>
 
-      <!-- Mobile Touch Controls (Auto-shown on phones/tablets) -->
+      <!-- Mobile Touch Controls (Floating Left-Half Analog Stick + Right Action Buttons) -->
       <div class="touch-hud hidden" id="touch-hud">
-        <div class="joy-base" id="joy-base">
-          <div class="joy-knob" id="joy-knob"></div>
+        <div class="joy-zone" id="joy-zone">
+          <div class="joy-base" id="joy-base">
+            <div class="joy-knob" id="joy-knob"></div>
+          </div>
         </div>
         <div class="touch-right">
           <button class="t-btn t-fire hidden" id="t-fire" type="button">🚀<small>USE</small></button>

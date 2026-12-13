@@ -81,10 +81,12 @@
     boostHudFill: document.getElementById("boost-hud-fill"),
     boostPct: document.getElementById("boost-pct"),
     touchHud: document.getElementById("touch-hud"),
+    joyZone: document.getElementById("joy-zone"),
     joyBase: document.getElementById("joy-base"),
     joyKnob: document.getElementById("joy-knob"),
     tBoost: document.getElementById("t-boost"),
     tFire: document.getElementById("t-fire"),
+    btnTouchToggle: document.getElementById("btn-touch-toggle"),
     chaosBanner: document.getElementById("chaos-banner"),
     emoteBar: document.getElementById("emote-bar"),
     hatPicker: document.getElementById("hat-picker"),
@@ -164,8 +166,9 @@
   });
 
   const keys = new Set();
-  const touchInput = { x: 0, y: 0, boost: false, joyId: null };
+  const touchInput = { x: 0, y: 0, boost: false, joyId: null, originX: 0, originY: 0, boostIds: new Set() };
   let isTouchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0) || window.matchMedia("(pointer: coarse)").matches;
+  if (ui.btnTouchToggle) ui.btnTouchToggle.textContent = isTouchDevice ? "📱 Pad: ON" : "📱 Pad: OFF";
   let isMultiplayer = false;
   let currentRoom = null;
   let state = "menu"; // menu | lobby | countdown | playing | ended | spectating
@@ -1591,61 +1594,181 @@
     if (isMultiplayer) MicroNet.send({ t: "emote", idx });
   }
 
-  // ---- Multi-Touch Mobile Joystick & Action Buttons ----
-  function updateJoyFromTouch(t) {
-    const rect = ui.joyBase.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.42;
-    let dx = t.clientX - cx, dy = t.clientY - cy;
+  // Exact mobile viewport height lock (prevents bottom browser bar from cutting off joystick/boost!)
+  function syncViewportHeight() {
+    const vh = Math.floor(window.visualViewport ? window.visualViewport.height : window.innerHeight);
+    if (vh > 100) {
+      document.documentElement.style.setProperty("--app-h", `${vh}px`);
+      requestAnimationFrame(resizeCanvas);
+    }
+  }
+  syncViewportHeight();
+  window.addEventListener("resize", syncViewportHeight);
+  window.addEventListener("orientationchange", () => setTimeout(syncViewportHeight, 120));
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", syncViewportHeight);
+
+  // ---- Multi-Touch Floating Left-Half Analog Stick & Action Buttons ----
+  // Touch anywhere on the left half of the arena to spawn/drag the joystick cleanly
+  // (avoids browser edge-back swipe, pull-to-refresh, and long-press menu blocking!)
+  function getJoyRadius() {
+    return Math.max(36, (ui.joyBase.offsetWidth || 102) * 0.42);
+  }
+  function updateJoyPos(clientX, clientY) {
+    const maxR = getJoyRadius();
+    let dx = clientX - touchInput.originX;
+    let dy = clientY - touchInput.originY;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
     ui.joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-    touchInput.x = dx / maxR;
-    touchInput.y = dy / maxR;
+    const norm = Math.min(1, dist / maxR);
+    if (norm < 0.1) {
+      touchInput.x = 0;
+      touchInput.y = 0;
+    } else {
+      // Smooth boosted curve so slight thumb movement steers responsively
+      const boosted = Math.min(1, (norm - 0.1) / 0.72);
+      const scale = boosted / (dist || 1);
+      touchInput.x = dx * scale;
+      touchInput.y = dy * scale;
+    }
+  }
+  function startJoyAt(id, clientX, clientY) {
+    touchInput.joyId = id;
+    const zRect = ui.joyZone.getBoundingClientRect();
+    const half = (ui.joyBase.offsetWidth || 102) / 2;
+    const localX = Math.max(half, Math.min(zRect.width - half, clientX - zRect.left));
+    const localY = Math.max(half, Math.min(zRect.height - half, clientY - zRect.top));
+    touchInput.originX = zRect.left + localX;
+    touchInput.originY = zRect.top + localY;
+    ui.joyBase.style.left = `${(localX - half).toFixed(0)}px`;
+    ui.joyBase.style.top = `${(localY - half).toFixed(0)}px`;
+    ui.joyBase.style.bottom = "auto";
+    ui.joyBase.classList.add("active");
+    updateJoyPos(clientX, clientY);
   }
   function resetJoy() {
-    touchInput.joyId = null; touchInput.x = 0; touchInput.y = 0;
+    touchInput.joyId = null;
+    touchInput.x = 0;
+    touchInput.y = 0;
     ui.joyKnob.style.transform = "translate(0px, 0px)";
+    ui.joyBase.classList.remove("active");
+    ui.joyBase.style.left = "";
+    ui.joyBase.style.top = "";
+    ui.joyBase.style.bottom = "";
   }
   window.addEventListener("touchstart", () => {
     if (!isTouchDevice) {
       isTouchDevice = true;
+      if (ui.btnTouchToggle) ui.btnTouchToggle.textContent = "📱 Pad: ON";
       if (state === "playing") ui.touchHud.classList.remove("hidden");
     }
   }, { passive: true, once: true });
 
-  ui.joyBase.addEventListener("touchstart", (e) => {
+  // Prevent mobile long-press context menu from interrupting touch controls
+  ui.touchHud.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  ui.joyZone.addEventListener("touchstart", (e) => {
     e.preventDefault();
+    e.stopPropagation();
     if (touchInput.joyId === null && e.changedTouches.length) {
       const t = e.changedTouches[0];
-      touchInput.joyId = t.identifier;
-      updateJoyFromTouch(t);
+      startJoyAt(t.identifier, t.clientX, t.clientY);
     }
   }, { passive: false });
-  ui.joyBase.addEventListener("touchmove", (e) => {
-    e.preventDefault();
+
+  // Track drag & release on WINDOW so dragging anywhere on screen NEVER loses your thumb!
+  window.addEventListener("touchmove", (e) => {
+    if (touchInput.joyId === null) return;
     for (const t of e.changedTouches) {
-      if (t.identifier === touchInput.joyId) updateJoyFromTouch(t);
+      if (t.identifier === touchInput.joyId) {
+        e.preventDefault();
+        updateJoyPos(t.clientX, t.clientY);
+        break;
+      }
     }
   }, { passive: false });
-  ui.joyBase.addEventListener("touchend", (e) => {
-    for (const t of e.changedTouches) if (t.identifier === touchInput.joyId) resetJoy();
+
+  function handleWindowTouchEnd(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchInput.joyId) resetJoy();
+      if (touchInput.boostIds.delete(t.identifier) && touchInput.boostIds.size === 0) {
+        touchInput.boost = false;
+        ui.tBoost.classList.remove("pressed");
+      }
+    }
+  }
+  window.addEventListener("touchend", handleWindowTouchEnd, { passive: true });
+  window.addEventListener("touchcancel", handleWindowTouchEnd, { passive: true });
+
+  // Pointer fallback (for tablets / styluses / Chrome Desktop-mode touch devices)
+  ui.joyZone.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return; // already handled cleanly by Touch Events
+    e.preventDefault();
+    e.stopPropagation();
+    if (touchInput.joyId === null) {
+      ui.joyZone.setPointerCapture?.(e.pointerId);
+      startJoyAt("p-" + e.pointerId, e.clientX, e.clientY);
+    }
   });
-  ui.joyBase.addEventListener("touchcancel", resetJoy);
+  ui.joyZone.addEventListener("pointermove", (e) => {
+    if (touchInput.joyId === "p-" + e.pointerId) {
+      e.preventDefault();
+      updateJoyPos(e.clientX, e.clientY);
+    }
+  });
+  ui.joyZone.addEventListener("pointerup", (e) => {
+    if (touchInput.joyId === "p-" + e.pointerId) resetJoy();
+  });
+  ui.joyZone.addEventListener("pointercancel", (e) => {
+    if (touchInput.joyId === "p-" + e.pointerId) resetJoy();
+  });
 
   ui.tBoost.addEventListener("touchstart", (e) => {
-    e.preventDefault(); touchInput.boost = true; ui.tBoost.classList.add("pressed");
+    e.preventDefault();
+    e.stopPropagation();
+    for (const t of e.changedTouches) touchInput.boostIds.add(t.identifier);
+    touchInput.boost = true;
+    ui.tBoost.classList.add("pressed");
   }, { passive: false });
-  ui.tBoost.addEventListener("touchend", (e) => {
-    e.preventDefault(); touchInput.boost = false; ui.tBoost.classList.remove("pressed");
-  }, { passive: false });
-  ui.tBoost.addEventListener("touchcancel", () => { touchInput.boost = false; ui.tBoost.classList.remove("pressed"); });
+  ui.tBoost.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    touchInput.boost = true;
+    ui.tBoost.classList.add("pressed");
+  });
+  window.addEventListener("mouseup", () => {
+    if (touchInput.boostIds.size === 0 && touchInput.boost) {
+      touchInput.boost = false;
+      ui.tBoost.classList.remove("pressed");
+    }
+  });
 
   ui.tFire.addEventListener("touchstart", (e) => {
-    e.preventDefault(); ui.tFire.classList.add("pressed"); tryUseActiveGadget();
+    e.preventDefault();
+    e.stopPropagation();
+    ui.tFire.classList.add("pressed");
+    tryUseActiveGadget();
   }, { passive: false });
-  ui.tFire.addEventListener("touchend", () => ui.tFire.classList.remove("pressed"));
+  ui.tFire.addEventListener("touchend", (e) => {
+    e.stopPropagation();
+    ui.tFire.classList.remove("pressed");
+  });
+  ui.tFire.addEventListener("touchcancel", () => ui.tFire.classList.remove("pressed"));
+  ui.tFire.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    tryUseActiveGadget();
+  });
+
+  if (ui.btnTouchToggle) {
+    ui.btnTouchToggle.onclick = () => {
+      isTouchDevice = !isTouchDevice;
+      ui.btnTouchToggle.textContent = isTouchDevice ? "📱 Pad: ON" : "📱 Pad: OFF";
+      if (state === "playing") ui.touchHud.classList.toggle("hidden", !isTouchDevice);
+      else ui.touchHud.classList.add("hidden");
+    };
+  }
 
   // ---- UI & Keyboard Bindings ----
   canvas.addEventListener("mousedown", (e) => {
