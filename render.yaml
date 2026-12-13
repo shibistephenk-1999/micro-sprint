@@ -3,6 +3,6 @@ services:
     name: micro-sprint
     runtime: python
     plan: free
-    buildCommand: ""
+    buildCommand: python --version
     startCommand: python server.py
     healthCheckPath: /health
