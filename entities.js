@@ -127,6 +127,9 @@ const BioAudio = {
     playWail(0, pitch, intense ? 0.52 : 0.46, intense ? 0.14 : 0.11);
     playWail(intense ? 0.56 : 0.52, pitch * 0.96, intense ? 0.48 : 0.4, intense ? 0.12 : 0.09);
   },
+  levelUp() {
+    [440, 554, 659, 880, 1108].forEach((f, i) => setTimeout(() => this.tone(f, 0.2, "triangle", 0.09, 1.05), i * 65));
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -161,6 +164,7 @@ class Swimmer {
     this.isBaby = false; // Transforms into a crawling baby upon reaching the Egg!
     this.inHospital = false; // Enters 3D Hospital Escape upon being born!
     this.onRoad = false; // Exits Hospital onto the 3D Highway Road Crossing!
+    this.isKid = false; // Grows up into a Child on a Bicycle for Stage 5 Forward Traffic!
     this.deadTimer = 0; // Ragdoll wipeout timer after getting hit by a car/truck!
     this.ragdollVy = 0;
     this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
@@ -395,7 +399,7 @@ class Swimmer {
       }
 
       // 5e. Stage 4 (3D Highway Road Crossing): Dodge Cars & Trucks crossing from LEFT to RIGHT!
-      if (this.onRoad && track.roadLanes && this.turboTimer <= 0) {
+      if (this.onRoad && !this.isKid && track.roadLanes && this.turboTimer <= 0) {
         const tNow = events.elapsed || 0;
         for (const lane of track.roadLanes) {
           const dx = lane.x - this.x;
@@ -408,6 +412,25 @@ class Swimmer {
                 // Steer left (behind vehicle tail) or right ahead of it
                 steerY += (this.y < predY ? -1 : 1) * 4.2;
               }
+            }
+          }
+        }
+      }
+
+      // 5f. Stage 5 (3D Child on Bike): Weave around forward-moving cars & trucks ahead!
+      if (this.isKid && track.bikeTraffic && this.turboTimer <= 0) {
+        const tNow = events.elapsed || 0;
+        const span = track.bikeSpan || 3600;
+        const startB = track.bikeX + 240;
+        for (const tv of track.bikeTraffic) {
+          const vx = startB + (((tv.baseX - startB) + tNow * tv.speed) % span);
+          const dx = vx - this.x;
+          if (dx > -tv.halfLen && dx < 310) {
+            const dy = tv.y - this.y;
+            if (Math.abs(dy) < tv.halfW + 48) {
+              // Swerve smoothly into an adjacent open highway lane!
+              const goRight = this.y < 140 ? 1 : (this.y > H - 140 ? -1 : (dy >= 0 ? -1 : 1));
+              steerY += goRight * 4.8;
             }
           }
         }
@@ -516,11 +539,14 @@ class Swimmer {
       (this.stunTimer > 0 ? 0.42 : 1) *
       chaosSpeedMult;
 
+    const bikeSpeedBonus = this.isKid ? 1.38 : 1.0;
     const speedFactor = this.isPlayer
-      ? (this.onRoad ? Math.max(-0.18, 0.48 + ax * 0.72) : (0.76 + ax * 0.42))
+      ? (this.isKid
+          ? (0.86 + ax * 0.36)
+          : (this.onRoad ? Math.max(-0.18, 0.48 + ax * 0.72) : (0.76 + ax * 0.42)))
       : 1;
     const targetVx =
-      (this.baseSpeed * speedFactor) * mult + currentPushX * 0.85 + chaosWavePush;
+      (this.baseSpeed * bikeSpeedBonus * speedFactor) * mult + currentPushX * 0.85 + chaosWavePush;
     const targetVy = ay * (this.isPlayer ? 295 : 305) * (this.slowed ? 0.65 : 1) * (this.stunTimer > 0 ? 0.65 : 1);
 
     // Frame-rate independent exponential smoothing (silky fluid at both 60 & 120 FPS!)
@@ -810,7 +836,7 @@ class Swimmer {
     }
 
     // Stage 4 (3D Highway Road Crossing): Cars & Trucks crossing from LEFT -> RIGHT!
-    if (this.onRoad && track.roadLanes && this.turboTimer <= 0) {
+    if (this.onRoad && !this.isKid && track.roadLanes && this.turboTimer <= 0) {
       const tNow = events.elapsed || 0;
       for (const lane of track.roadLanes) {
         if (Math.abs(this.x - lane.x) < lane.halfW + this.r) {
@@ -856,6 +882,44 @@ class Swimmer {
       if (events.onEnterHospital) events.onEnterHospital(this);
     }
 
+    // Stage 5 (3D Child on Bike): Forward-moving Highway Traffic collisions!
+    if (this.isKid && track.bikeTraffic && this.turboTimer <= 0) {
+      const tNow = events.elapsed || 0;
+      const span = track.bikeSpan || 3600;
+      const startB = track.bikeX + 240;
+      for (const tv of track.bikeTraffic) {
+        const vx = startB + (((tv.baseX - startB) + tNow * tv.speed) % span);
+        if (Math.abs(this.x - vx) < tv.halfLen + this.r && Math.abs(this.y - tv.y) < tv.halfW + this.r) {
+          if (this.shieldTimer > 0) {
+            this.shieldTimer = 0;
+            this.vx = Math.max(this.vx, 340);
+            this.y += this.y < tv.y ? -42 : 42;
+            if (this.isPlayer) {
+              BioAudio.shieldBreak();
+              events.callout(this.x, this.y - 24, "🪖 HELMET SHIELD!", "#38ef7d");
+            }
+          } else {
+            // Bike wipeout bump — knocks you out of the lane with horn + spinout so you have to dodge cleanly!
+            const pushSide = this.y <= tv.y ? -1 : 1;
+            this.x = vx - tv.halfLen - this.r - 12;
+            this.y = Math.max(44, Math.min(H - 44, this.y + pushSide * 44));
+            this.vx = Math.min(this.vx, 65);
+            this.vy = pushSide * 260;
+            this.stunTimer = 0.95;
+            this.triggerSpinOut(1.1);
+            this.stats.bullied++;
+            if (this.isPlayer) {
+              BioAudio.honk();
+              BioAudio.hit();
+              events.shake(12);
+              events.callout(this.x, this.y - 26, tv.kind === "truck" ? "🚛 WATCH THE TRUCK!" : "🚗 BIKE CRASH!", "#facc15");
+            }
+          }
+          break;
+        }
+      }
+    }
+
     // Highway Exit Checkpoint: bursting out the Hospital Exit Doors into the lengthy 3D Road Crossing!
     if (!this.onRoad && this.x >= track.exitX) {
       this.onRoad = true;
@@ -863,6 +927,17 @@ class Swimmer {
       this.isBaby = true;
       this.stamina = 100;
       if (events.onEnterRoad) events.onEnterRoad(this);
+    }
+
+    // Stage 5 Growth Spurt Checkpoint: Baby grows up into a Child on a Bicycle for Forward Traffic Rush!
+    if (!this.isKid && track.bikeX && this.x >= track.bikeX) {
+      this.isKid = true;
+      this.onRoad = true;
+      this.inHospital = true;
+      this.isBaby = true;
+      this.stamina = 100;
+      this.boostTimer = 1.0;
+      if (events.onGrowToKid) events.onGrowToKid(this);
     }
 
     this.x += this.vx * dt;
@@ -1156,19 +1231,21 @@ class Swimmer {
   }
 }
 
-function generateTrack(seed = 4242, length = 12800, H = 540) {
+function generateTrack(seed = 4242, length = 16500, H = 540) {
   const rand = mulberry32(seed);
-  // Continuous 4-Stage Journey:
+  // Continuous 5-Stage Life Journey:
   // Stage 1 (0 -> eggX): 2D Bio-Sprint to the Egg -> morph into a crawling baby!
   // Stage 2 (eggX -> hospitalX): 2D Delivery Canal Crawl to St. Sprint Hospital!
   // Stage 3 (hospitalX -> exitX): 3D Hospital Escape -> dodge Doctors, Stretchers & Head Nurse!
-  // Stage 4 (exitX -> finishX): 3D Lengthy Highway Road Crossing -> dodge Cars & Trucks from the LEFT to reach safety!
-  const eggX = Math.round(length * 0.25);
-  const hospitalX = Math.round(length * 0.39);
-  const exitX = Math.round(length * 0.70);
+  // Stage 4 (exitX -> bikeX): 3D Cross-Traffic Highway -> dodge Cars & Trucks from LEFT (hit = respawn!)
+  // Stage 5 (bikeX -> finishX): 3D CHILD ON A BIKE -> weave past forward-moving traffic to the Finish!
+  const eggX = Math.round(length * 0.18);
+  const hospitalX = Math.round(length * 0.28);
+  const exitX = Math.round(length * 0.50);
+  const bikeX = Math.round(length * 0.72);
   const finishX = length;
   const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], cushions = [], bokeh = [];
-  const doctors = [], stretchers = [], puddles = [], roadLanes = [];
+  const doctors = [], stretchers = [], puddles = [], roadLanes = [], bikeTraffic = [];
 
   // Stage 1 obstacles & gadgets (0 -> eggX - 360)
   for (let x = 520; x < eggX - 360; x += 225) {
@@ -1305,13 +1382,12 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
     }
   }
 
-  // Stage 4: LENGTHY 3D HIGHWAY ROAD CROSSING (exitX + 260 -> finishX - 240)
-  // 12+ traffic lanes with Cars, Taxis, Delivery Vans & Giant Semi-Trucks crossing from LEFT -> RIGHT!
+  // Stage 4: LENGTHY 3D CROSS-TRAFFIC HIGHWAY (exitX + 250 -> bikeX - 220)
+  // Cars, Taxis, Vans & Semi-Trucks crossing from LEFT -> RIGHT! Hit = Ragdoll Death + Hospital Respawn!
   const carColors = [0xef4444, 0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0x06b6d4, 0xfacc15];
-  const medianX = Math.round((exitX + finishX) * 0.5);
+  const medianX = Math.round((exitX + bikeX) * 0.5);
   let laneIdx = 0;
-  for (let x = exitX + 260; x < finishX - 220; x += 215) {
-    // Leave a safe grassy/concrete center median safety island halfway across the lengthy highway!
+  for (let x = exitX + 250; x < bikeX - 220; x += 220) {
     if (Math.abs(x - medianX) < 130) {
       orbs.push({ x, y: H * 0.32, r: 16, kind: "teddy", taken: false });
       orbs.push({ x, y: H * 0.68, r: 16, kind: "milk", taken: false });
@@ -1325,10 +1401,8 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
     const isTruck = kind === "truck";
     const halfLen = isTruck ? 74 : (kind === "van" ? 48 : 38);
     const halfW = isTruck ? 44 : 36;
-    const speed = isTruck
-      ? (135 + rand() * 75)
-      : (175 + rand() * 125);
-    const span = H + 560; // 1100 logical units from offscreen left (-240) to offscreen right (860)
+    const speed = isTruck ? (135 + rand() * 75) : (175 + rand() * 125);
+    const span = H + 560;
     const count = isTruck ? 2 : (rand() < 0.5 ? 2 : 3);
     const gap = span / count;
     const basePhase = rand() * gap;
@@ -1342,10 +1416,9 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
       });
     }
     roadLanes.push({ x, halfW, speed, span, vehicles, isTruck });
-    // Occasional Milk / Shield / Rocket pickups on road edges between lanes!
     if (rand() < 0.34) {
       orbs.push({
-        x: x + 106,
+        x: x + 108,
         y: 90 + rand() * (H - 180),
         r: 15,
         kind: rand() < 0.55 ? "milk" : (rand() < 0.8 ? "teddy" : "rocket"),
@@ -1353,6 +1426,49 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
       });
     }
     laneIdx++;
+  }
+
+  // Stage 5: 3D CHILD ON A BIKE — 4-LANE FORWARD CITY HIGHWAY TRAFFIC (bikeX + 240 -> finishX - 220)!
+  // Vehicles drive FORWARD in 4 lanes so you dodge, weave & overtake them on your bicycle!
+  const bikeSpan = Math.max(1200, (finishX - 220) - (bikeX + 240));
+  const bikeLaneYs = [102, 214, 326, 438];
+  const bikeLaneSpeeds = [112, 138, 126, 102];
+  for (let li = 0; li < 4; li++) {
+    const count = Math.max(4, Math.floor(bikeSpan / 580));
+    const step = bikeSpan / count;
+    for (let k = 0; k < count; k++) {
+      const kRoll = rand();
+      const kind =
+        kRoll < 0.26 ? "truck" :
+        kRoll < 0.54 ? "taxi" :
+        kRoll < 0.80 ? "car" : "van";
+      const isTruck = kind === "truck";
+      bikeTraffic.push({
+        laneIdx: li,
+        y: bikeLaneYs[li],
+        baseX: bikeX + 240 + (k * step + rand() * (step * 0.42)) % bikeSpan,
+        speed: bikeLaneSpeeds[li],
+        kind,
+        halfLen: isTruck ? 74 : (kind === "van" ? 48 : 38),
+        halfW: isTruck ? 32 : 28,
+        color: kind === "taxi" ? 0xfacc15 : carColors[(li * 3 + k) % carColors.length]
+      });
+    }
+  }
+  // Turbo floor pads & helmet shields / gadgets along the 4-lane bike highway!
+  for (let x = bikeX + 320; x < finishX - 260; x += 310) {
+    if (rand() < 0.52) {
+      rings.push({ x, y: bikeLaneYs[Math.floor(rand() * 4)], r: 30 });
+    }
+    if (rand() < 0.65) {
+      const pRoll = rand();
+      const kind =
+        pRoll < 0.34 ? "milk" :
+        pRoll < 0.52 ? "teddy" :
+        pRoll < 0.72 ? "rocket" :
+        pRoll < 0.86 ? "yoink" : "mine";
+      orbs.push({ x: x + 155, y: bikeLaneYs[Math.floor(rand() * 4)], r: 16, kind, taken: false });
+    }
   }
 
   for (let i = 0; i < 120; i++) {
@@ -1366,7 +1482,7 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
   }
 
   const boss = {
-    x: eggX - 260,
+    x: eggX - 250,
     y: H / 2,
     baseY: H / 2,
     r: 50,
@@ -1388,8 +1504,9 @@ function generateTrack(seed = 4242, length = 12800, H = 540) {
   };
 
   return {
-    seed, length, eggX, hospitalX, exitX, medianX, finishX,
+    seed, length, eggX, hospitalX, exitX, medianX, bikeX, bikeSpan, finishX,
     egg: { x: eggX, y: H / 2, r: 66 },
-    boss, hospitalBoss, mucus, wbcs, cushions, doctors, stretchers, puddles, roadLanes, rings, orbs, currents, bokeh
+    boss, hospitalBoss, mucus, wbcs, cushions, doctors, stretchers, puddles,
+    roadLanes, bikeTraffic, rings, orbs, currents, bokeh
   };
 }

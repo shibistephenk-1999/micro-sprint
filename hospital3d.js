@@ -27,7 +27,8 @@ const Hospital3D = (() => {
   let doctorMeshes = [];
   let stretcherMeshes = [];
   let pickupMeshes = []; // { orb, mesh }
-  let vehicleMeshes = []; // { lane, v, mesh }
+  let vehicleMeshes = []; // { lane, v, mesh } — Stage 4 cross-traffic
+  let bikeTrafficMeshes = []; // { tv, mesh } — Stage 5 forward-moving highway traffic!
   let bossMesh = null;
   let exitDoorL = null;
   let exitDoorR = null;
@@ -150,7 +151,8 @@ const Hospital3D = (() => {
       cross: new THREE.MeshBasicMaterial({ map: crossTex }),
       ecg: new THREE.MeshBasicMaterial({ map: ecgTex }),
       exitSign: new THREE.MeshBasicMaterial({ map: signTex("EXIT →", "#16a34a", "#ffffff") }),
-      safeSign: new THREE.MeshBasicMaterial({ map: signTex("SAFE! FREEDOM!", "#16a34a", "#fef08a") }),
+      safeSign: new THREE.MeshBasicMaterial({ map: signTex("FINISH! WINNER!", "#16a34a", "#fef08a") }),
+      bikeSign: new THREE.MeshBasicMaterial({ map: signTex("GROW UP! BIKE!", "#0284c7", "#fef08a") }),
       roadSign: new THREE.MeshBasicMaterial({ map: signTex("⚠ LOOK LEFT!", "#ca8a04", "#111827") }),
       wardSign: new THREE.MeshBasicMaterial({ map: signTex("MATERNITY", "#0284c7", "#ffffff") }),
       nurserySign: new THREE.MeshBasicMaterial({ map: signTex("NURSERY", "#db2777", "#ffffff") }),
@@ -253,6 +255,7 @@ const Hospital3D = (() => {
     stretcherMeshes = [];
     pickupMeshes = [];
     vehicleMeshes = [];
+    bikeTrafficMeshes = [];
     rocketMeshes.length = 0;
     mineMeshes.length = 0;
     bossMesh = null;
@@ -408,22 +411,73 @@ const Hospital3D = (() => {
     const legR = new THREE.Mesh(limbGeo, mats.skin); legR.position.set(0.46, 0.18, 0.44);
     bodyGrp.add(armL, armR, legL, legR);
 
+    // ---- STAGE 5: GROWN-UP 3D CHILD RIDING A BICYCLE! ----
+    const kidBikeGrp = new THREE.Group();
+    kidBikeGrp.visible = false;
+    root.add(kidBikeGrp);
+
+    // Spinning front & rear bicycle tires
+    const tireGeo = new THREE.TorusGeometry(0.42, 0.09, 8, 16);
+    tireGeo.rotateY(Math.PI / 2);
+    const wheelF = new THREE.Mesh(tireGeo, mats.tire);
+    wheelF.position.set(0, 0.44, -0.82);
+    const wheelR = new THREE.Mesh(tireGeo, mats.tire);
+    wheelR.position.set(0, 0.44, 0.78);
+    // Colored bike frame, fork, handlebars & seat
+    const topTube = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 1.3), accentMat);
+    topTube.position.set(0, 0.88, -0.04);
+    const downTube = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.72, 0.11), accentMat);
+    downTube.position.set(0, 0.72, -0.66); downTube.rotation.x = 0.24;
+    const seatPost = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.68, 0.1), mats.chrome);
+    seatPost.position.set(0, 0.78, 0.34);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.09, 0.1), mats.chrome);
+    hBar.position.set(0, 1.18, -0.74);
+    kidBikeGrp.add(wheelF, wheelR, topTube, downTube, seatPost, hBar);
+
+    // Child rider seated on the bicycle!
+    const shirtMat = accentMat;
+    const jeansMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
+    const kTorso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.82, 0.42), shirtMat);
+    kTorso.position.set(0, 1.5, 0.16); kTorso.rotation.x = 0.26;
+    const kPack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.24), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+    kPack.position.set(0, 1.54, 0.46); kPack.rotation.x = 0.26;
+    const kHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), mats.skin);
+    kHead.position.set(0, 2.15, -0.02);
+    // Kid helmet / chosen hat!
+    const kHelmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.39, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      swimmer.hat === "crown" ? new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6 }) :
+      swimmer.hat === "horns" ? new THREE.MeshStandardMaterial({ color: 0xef4444 }) :
+      swimmer.hat === "cowboy" ? new THREE.MeshStandardMaterial({ color: 0xb45309 }) :
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 })
+    );
+    kHelmet.position.set(0, 2.18, -0.02);
+    // Arms reaching forward to grip the bike handlebars
+    const kArmGeo = new THREE.BoxGeometry(0.18, 0.18, 0.72);
+    const kArmL = new THREE.Mesh(kArmGeo, mats.skin); kArmL.position.set(-0.36, 1.4, -0.34); kArmL.rotation.x = 0.35;
+    const kArmR = new THREE.Mesh(kArmGeo, mats.skin); kArmR.position.set(0.36, 1.4, -0.34); kArmR.rotation.x = 0.35;
+    // Animated pedaling legs!
+    const kLegGeo = new THREE.BoxGeometry(0.22, 0.64, 0.22);
+    const kLegL = new THREE.Mesh(kLegGeo, jeansMat); kLegL.position.set(-0.24, 0.92, 0.1);
+    const kLegR = new THREE.Mesh(kLegGeo, jeansMat); kLegR.position.set(0.24, 0.92, 0.1);
+    kidBikeGrp.add(kTorso, kPack, kHead, kHelmet, kArmL, kArmR, kLegL, kLegR);
+
     // Shield bubble
     const shield = new THREE.Mesh(
-      new THREE.SphereGeometry(1.15, 16, 12),
+      new THREE.SphereGeometry(1.25, 16, 12),
       new THREE.MeshBasicMaterial({ color: 0x38ef7d, transparent: true, opacity: 0.24, wireframe: true })
     );
-    shield.position.set(0, 0.6, 0);
+    shield.position.set(0, 0.9, 0);
     shield.visible = false;
     root.add(shield);
 
     // Floating nameplate
     const label = makeNameSprite(swimmer.label, swimmer.color);
-    label.position.set(0, 1.9, 0);
+    label.position.set(0, 2.55, 0);
     root.add(label);
 
     worldGroup.add(root);
-    return { root, bodyGrp, head, armL, armR, legL, legR, shield, label };
+    return { root, bodyGrp, kidBikeGrp, head, armL, armR, legL, legR, kLegL, kLegR, wheelF, wheelR, shield, label };
   }
 
   function buildDoctorMesh(isNurse, isBoss = false) {
@@ -612,22 +666,23 @@ const Hospital3D = (() => {
     amb.add(ambBody, ambStripe, ambCab, ambWind, sirenRed, sirenBlue);
     worldGroup.add(amb);
 
-    // 4. STAGE 4: LENGTHY 3D MULTI-LANE HIGHWAY (exitZ - 9 -> finishZ + 4)!
-    const roadLen = Math.max(20, (track.finishX - track.exitX) * SCALE_Z - 10);
+    // 4. STAGE 4: LENGTHY 3D CROSS-TRAFFIC HIGHWAY (exitZ - 9 -> bikeZ + 3)!
+    const bikeZ = to3DZ(track.bikeX);
+    const roadLen = Math.max(20, (track.bikeX - track.exitX) * SCALE_Z - 10);
     const roadMidZ = exitZ - 8.5 - roadLen / 2;
     const highway = new THREE.Mesh(new THREE.PlaneGeometry(92, roadLen + 2), mats.road);
     highway.rotation.x = -Math.PI / 2;
     highway.position.set(0, 0, roadMidZ);
     worldGroup.add(highway);
 
-    // Playable Crosswalk Yellow Side Curbs guiding babies straight across the lengthy highway!
+    // Playable Crosswalk Yellow Side Curbs guiding babies straight across the cross-traffic highway!
     const curbL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, roadLen + 2), mats.curbYellow);
     curbL.position.set(-WALL_X + 0.5, 0.09, roadMidZ);
     const curbR = curbL.clone();
     curbR.position.x = WALL_X - 0.5;
     worldGroup.add(curbL, curbR);
 
-    // Safe Green/Concrete Center Median Island halfway across the lengthy highway!
+    // Safe Green/Concrete Center Median Island halfway across Stage 4!
     if (track.medianX) {
       const medZ = to3DZ(track.medianX);
       const med = new THREE.Mesh(new THREE.BoxGeometry(92, 0.22, 6.2), mats.sidewalk);
@@ -637,19 +692,17 @@ const Hospital3D = (() => {
       worldGroup.add(med, medGrass);
     }
 
-    // Crisp White Dashed Lane Dividers + 3D Cars, Taxis, Vans & Semi-Trucks!
+    // Stage 4 White Dashed Lane Dividers + Cross-Traffic Cars & Trucks (LEFT -> RIGHT)!
     if (track.roadLanes) {
       const dashGeo = new THREE.PlaneGeometry(2.6, 0.24);
       for (const lane of track.roadLanes) {
         const lz = to3DZ(lane.x);
-        // Dashed lane border line
         for (let dx = -34; dx <= 34; dx += 6.2) {
           const d = new THREE.Mesh(dashGeo, mats.dashWhite);
           d.rotation.x = -Math.PI / 2;
           d.position.set(dx, 0.03, lz + 4.4);
           worldGroup.add(d);
         }
-        // Build every 3D vehicle in this lane!
         for (const v of lane.vehicles) {
           const vm = buildVehicleMesh(v);
           vm.position.set(0, 0, lz);
@@ -658,7 +711,87 @@ const Hospital3D = (() => {
       }
     }
 
-    // 5. THE SAFE FAR SIDE: Sunny Green Park, Curb, Trees & GOLDEN FREEDOM FINISH ARCHWAY!
+    // 5. STAGE 5 TRANSITION ARCHWAY AT bikeZ ("GROW UP! GRAB YOUR BIKE!")
+    const pillarGeo = new THREE.BoxGeometry(0.9, 6.8, 0.9);
+    const bikeArchMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.3 });
+    const bpL = new THREE.Mesh(pillarGeo, bikeArchMat); bpL.position.set(-8.2, 3.4, bikeZ);
+    const bpR = new THREE.Mesh(pillarGeo, bikeArchMat); bpR.position.set(8.2, 3.4, bikeZ);
+    const bArchTop = new THREE.Mesh(new THREE.BoxGeometry(17.4, 1.4, 0.9), bikeArchMat);
+    bArchTop.position.set(0, 6.7, bikeZ);
+    const bBanner = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 1.5), mats.bikeSign);
+    bBanner.position.set(0, 6.7, bikeZ + 0.52);
+    const bikePad = new THREE.Mesh(new THREE.PlaneGeometry(92, 8), mats.sidewalk);
+    bikePad.rotation.x = -Math.PI / 2; bikePad.position.set(0, 0.03, bikeZ);
+    worldGroup.add(bpL, bpR, bArchTop, bBanner, bikePad);
+
+    // 6. STAGE 5: 4-LANE FORWARD CITY HIGHWAY (bikeZ -> finishZ)!
+    const bikeRoadLen = Math.max(40, (track.finishX - track.bikeX) * SCALE_Z);
+    const bikeMidZ = bikeZ - bikeRoadLen / 2;
+    const cityRoad = new THREE.Mesh(new THREE.PlaneGeometry(WALL_X * 2, bikeRoadLen + 6), mats.road);
+    cityRoad.rotation.x = -Math.PI / 2;
+    cityRoad.position.set(0, 0, bikeMidZ);
+    worldGroup.add(cityRoad);
+
+    // Sidewalks & green strips on both sides of the 4-lane forward city highway
+    const swGeo = new THREE.PlaneGeometry(26, bikeRoadLen + 6);
+    const swL = new THREE.Mesh(swGeo, mats.sidewalk);
+    swL.rotation.x = -Math.PI / 2; swL.position.set(-WALL_X - 13, 0.04, bikeMidZ);
+    const swR = new THREE.Mesh(swGeo, mats.sidewalk);
+    swR.rotation.x = -Math.PI / 2; swR.position.set(WALL_X + 13, 0.04, bikeMidZ);
+    worldGroup.add(swL, swR);
+
+    // 3 Vertical White Dashed Lane Dividers splitting the highway into 4 Forward Lanes!
+    const vDashGeo = new THREE.PlaneGeometry(0.24, 3.2);
+    const laneDivXs = [-4.4, 0, 4.4];
+    for (let z = bikeZ - 6; z > finishZ + 4; z -= 7.5) {
+      for (const lx of laneDivXs) {
+        const vd = new THREE.Mesh(vDashGeo, mats.dashWhite);
+        vd.rotation.x = -Math.PI / 2;
+        vd.position.set(lx, 0.04, z);
+        worldGroup.add(vd);
+      }
+    }
+
+    // Colorful Low-Poly City Buildings & Roadside Trees lining the Bike Highway!
+    const bColors = [0x64748b, 0x475569, 0x3b82f6, 0x0d9488, 0xd97706, 0x7c3aed];
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
+    let bi = 0;
+    for (let z = bikeZ - 12; z > finishZ + 8; z -= 18) {
+      const hL = 9 + (bi % 4) * 4.5;
+      const hR = 11 + ((bi + 2) % 4) * 4.2;
+      const bL = new THREE.Mesh(
+        new THREE.BoxGeometry(8, hL, 11),
+        new THREE.MeshStandardMaterial({ color: bColors[bi % bColors.length], roughness: 0.7 })
+      );
+      bL.position.set(-WALL_X - 7.5, hL / 2, z);
+      const bR = new THREE.Mesh(
+        new THREE.BoxGeometry(8, hR, 11),
+        new THREE.MeshStandardMaterial({ color: bColors[(bi + 3) % bColors.length], roughness: 0.7 })
+      );
+      bR.position.set(WALL_X + 7.5, hR / 2, z);
+      // Trees on sidewalk curb
+      const trL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.8, 6), trunkMat);
+      trL.position.set(-WALL_X - 1.8, 0.9, z + 5);
+      const lfL = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.8, 7), leafMat);
+      lfL.position.set(-WALL_X - 1.8, 2.9, z + 5);
+      const trR = trL.clone(); trR.position.x = WALL_X + 1.8;
+      const lfR = lfL.clone(); lfR.position.x = WALL_X + 1.8;
+      worldGroup.add(bL, bR, trL, lfL, trR, lfR);
+      bi++;
+    }
+
+    // Build all Stage 5 Forward-Moving Cars, Taxis, Vans & Semi-Trucks (facing -Z forward!)
+    if (track.bikeTraffic) {
+      for (const tv of track.bikeTraffic) {
+        const vm = buildVehicleMesh(tv);
+        vm.rotation.y = Math.PI / 2; // Point vehicle nose straight FORWARD down -Z!
+        vm.position.set(to3DX(tv.y), 0, to3DZ(tv.baseX));
+        bikeTrafficMeshes.push({ tv, mesh: vm });
+      }
+    }
+
+    // 7. GRAND VICTORY FINISH PLAZA AT finishZ!
     const safePark = new THREE.Mesh(new THREE.PlaneGeometry(110, 56), mats.grass);
     safePark.rotation.x = -Math.PI / 2;
     safePark.position.set(0, 0.02, finishZ - 24);
@@ -667,28 +800,14 @@ const Hospital3D = (() => {
     safeWalk.position.set(0, 0.04, finishZ + 1.5);
     worldGroup.add(safePark, safeWalk);
 
-    // Golden/Green Victory Finish Archway on the safe side of the highway!
-    const pillarGeo = new THREE.BoxGeometry(0.9, 6.8, 0.9);
     const pMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.45, roughness: 0.3 });
-    const pL = new THREE.Mesh(pillarGeo, pMat); pL.position.set(-7.6, 3.4, finishZ);
-    const pR = new THREE.Mesh(pillarGeo, pMat); pR.position.set(7.6, 3.4, finishZ);
-    const archTop = new THREE.Mesh(new THREE.BoxGeometry(16.4, 1.5, 0.9), pMat);
+    const pL = new THREE.Mesh(pillarGeo, pMat); pL.position.set(-8.2, 3.4, finishZ);
+    const pR = new THREE.Mesh(pillarGeo, pMat); pR.position.set(8.2, 3.4, finishZ);
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(17.4, 1.5, 0.9), pMat);
     archTop.position.set(0, 6.7, finishZ);
     const safeBanner = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 1.6), mats.safeSign);
     safeBanner.position.set(0, 6.7, finishZ + 0.52);
     worldGroup.add(pL, pR, archTop, safeBanner);
-
-    // Cheerful low-poly park trees on the safe side!
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
-    [-14, -9.5, 9.5, 14, -12, 12].forEach((tx, i) => {
-      const tz = finishZ - 5 - (i % 3) * 6.5;
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 2.2, 8), trunkMat);
-      tr.position.set(tx, 1.1, tz);
-      const lf = new THREE.Mesh(new THREE.ConeGeometry(1.8, 3.8, 8), leafMat);
-      lf.position.set(tx, 3.6, tz);
-      worldGroup.add(tr, lf);
-    });
 
     // 4. Phase 3 Wet-Floor Puddles + Yellow Caution Cones
     if (track.puddles) {
@@ -783,30 +902,45 @@ const Hospital3D = (() => {
       bm.root.visible = inHosp;
       if (!inHosp) continue;
 
+      const isKid = Boolean(s.isKid || (trackRef.bikeX && s.x >= trackRef.bikeX));
+      bm.bodyGrp.visible = !isKid;
+      bm.kidBikeGrp.visible = isKid;
+      const activeGrp = isKid ? bm.kidBikeGrp : bm.bodyGrp;
+
       if (s.deadTimer > 0) {
         // Hilarious airborne ragdoll tumble when clipped by a car or semi-truck!
         const frac = s.deadTimer / 1.15;
         const arcY = Math.sin(frac * Math.PI) * 3.2;
         bm.root.position.set(to3DX(s.y), arcY, to3DZ(s.x));
-        bm.bodyGrp.rotation.set(s.spinAngle * 0.75, s.spinAngle, s.spinAngle * 0.9);
+        activeGrp.rotation.set(s.spinAngle * 0.75, s.spinAngle, s.spinAngle * 0.9);
       } else {
         bm.root.position.set(to3DX(s.y), 0, to3DZ(s.x));
-        bm.bodyGrp.rotation.x = 0;
-        bm.bodyGrp.rotation.z = 0;
-        // Lean into steering & pinwheel spin when bonked!
+        activeGrp.rotation.x = 0;
         if (s.spinTimer > 0) {
-          bm.bodyGrp.rotation.y = s.spinAngle;
+          activeGrp.rotation.y = s.spinAngle;
+          activeGrp.rotation.z = 0;
         } else {
-          bm.bodyGrp.rotation.y = -Math.max(-0.55, Math.min(0.55, s.vy * 0.0022));
+          const steerLean = Math.max(-0.5, Math.min(0.5, s.vy * 0.002));
+          activeGrp.rotation.y = -steerLean * (isKid ? 0.55 : 1.0);
+          activeGrp.rotation.z = isKid ? -steerLean * 0.65 : 0; // Authentic bike lean into corners!
         }
       }
-      // Cute rapid baby crawl limb pumping!
-      const crawl = Math.sin(elapsed * 16 + s.phase);
-      bm.armL.position.z = -0.32 + crawl * 0.24;
-      bm.armR.position.z = -0.32 - crawl * 0.24;
-      bm.legL.position.z = 0.44 - crawl * 0.24;
-      bm.legR.position.z = 0.44 + crawl * 0.24;
-      bm.head.rotation.z = crawl * 0.1;
+      if (isKid) {
+        // Pedaling legs + spinning bike tires!
+        const pedal = Math.sin(elapsed * 18 + s.phase);
+        bm.kLegL.position.y = 0.9 + pedal * 0.16;
+        bm.kLegR.position.y = 0.9 - pedal * 0.16;
+        bm.wheelF.rotation.x = -elapsed * 14;
+        bm.wheelR.rotation.x = -elapsed * 14;
+      } else {
+        // Cute rapid baby crawl limb pumping!
+        const crawl = Math.sin(elapsed * 16 + s.phase);
+        bm.armL.position.z = -0.32 + crawl * 0.24;
+        bm.armR.position.z = -0.32 - crawl * 0.24;
+        bm.legL.position.z = 0.44 - crawl * 0.24;
+        bm.legR.position.z = 0.44 + crawl * 0.24;
+        bm.head.rotation.z = crawl * 0.1;
+      }
       bm.shield.visible = s.shieldTimer > 0;
     }
 
@@ -837,6 +971,14 @@ const Hospital3D = (() => {
     for (const vm of vehicleMeshes) {
       const vy = -240 + ((vm.v.offset + elapsed * vm.lane.speed) % vm.lane.span);
       vm.mesh.position.x = to3DX(vy);
+    }
+
+    // Sync Stage 5 Forward-Moving City Highway Traffic (driving straight ahead down -Z)!
+    const bikeSpan = trackRef.bikeSpan || 3600;
+    const startB = trackRef.bikeX + 240;
+    for (const bm of bikeTrafficMeshes) {
+      const vx = startB + (((bm.tv.baseX - startB) + elapsed * bm.tv.speed) % bikeSpan);
+      bm.mesh.position.z = to3DZ(vx);
     }
 
     // Sync Boss Head Nurse Ratchet
@@ -918,16 +1060,17 @@ const Hospital3D = (() => {
       sirenBlue.material.color.setHex(flash ? 0x0c4a6e : 0x38bdf8);
     }
 
-    // Smooth 3rd-person Chase Camera (pulls slightly higher on the Highway so oncoming LEFT traffic is super clear!)
+    // Smooth 3rd-person Chase Camera (tailored per stage: Hospital -> High Highway Crossing -> Fast Kid Bike Cam!)
     const fx = focusSwimmer ? to3DX(focusSwimmer.y) : 0;
     const fz = focusSwimmer ? to3DZ(focusSwimmer.x) : 0;
-    const onHighway = focusSwimmer && focusSwimmer.x >= trackRef.exitX - 80;
+    const onBike = focusSwimmer && trackRef.bikeX && focusSwimmer.x >= trackRef.bikeX - 40;
+    const onHighway = !onBike && focusSwimmer && focusSwimmer.x >= trackRef.exitX - 80;
     const sx = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
     const sy = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag * 0.04 : 0;
-    const camY = onHighway ? 7.2 : 4.45;
-    const camBack = onHighway ? 9.6 : 7.2;
-    camera.position.set(fx * 0.62 + sx, camY + sy, fz + camBack);
-    camera.lookAt(fx * 0.48, 0.95, fz - (onHighway ? 15.0 : 12.0));
+    const camY = onBike ? 5.6 : (onHighway ? 7.2 : 4.45);
+    const camBack = onBike ? 8.8 : (onHighway ? 9.6 : 7.2);
+    camera.position.set(fx * (onBike ? 0.72 : 0.62) + sx, camY + sy, fz + camBack);
+    camera.lookAt(fx * 0.52, onBike ? 1.35 : 0.95, fz - (onBike ? 18.0 : (onHighway ? 15.0 : 12.0)));
 
     renderer.render(scene, camera);
   }

@@ -80,7 +80,7 @@
         <div class="briefing-card" id="briefing-card">
           <div class="briefing-top">
             <div class="briefing-title">
-              <span class="briefing-eyebrow">🥚 BIO SPRINT → 👶 BIRTH → 🏥 3D HOSPITAL ESCAPE → 🚗 HIGHWAY CROSSING 🏡</span>
+              <span class="briefing-eyebrow">🥚 BIO SPRINT → 👶 BIRTH → 🏥 3D HOSPITAL → 🚗 CROSS ROAD → 🚲 KID BIKE TRAFFIC 🏁</span>
               <h2>Pre-Race Briefing</h2>
             </div>
             <div class="countdown-ring">
@@ -140,7 +140,7 @@
                 <div class="item-row"><span class="ico ico-warn">✸</span><div><b>WBCs &amp; Mega-Boss Gatekeeper</b><small>Giant boss guards the Egg — juke or rocket it!</small></div></div>
               </div>
               <div class="pro-tip">
-                🚗 <b>4-Stage 3D Finale:</b> Escape <b>St. Sprint Hospital in 3D</b>, then look LEFT and dodge speeding <b>Cars, Taxis &amp; Semi-Trucks</b> across the lengthy highway to reach the Safe Park! (Hold <kbd>S</kbd> / Down to stop &amp; time traffic!)
+                🚲 <b>5-Stage Life Finale:</b> Escape the 3D Hospital → cross the highway (hit = respawn!) → <b>GROW UP onto a 3D Bicycle</b> and weave past forward-moving city traffic to win!
               </div>
             </div>
           </div>
@@ -200,12 +200,16 @@
 
             <div class="solo-row">
               <button class="btn-solo" id="btn-solo" type="button">
-                🧬→🏥 Full Journey (Solo vs 5 AI)
-                <small>2D Bio Sprint → Baby → 3D Hospital Escape!</small>
+                🧬→🚲 Full 5-Stage Life (vs 5 AI)
+                <small>Sperm → Baby → Hospital → Road → Bike!</small>
               </button>
               <button class="btn-hosp-solo" id="btn-solo-hospital" type="button">
-                🏥🚗 3D Hospital + Road Escape
-                <small>Start in 3D Hospital → Cross the Highway!</small>
+                🏥🚗 3D Hospital → Road → Bike
+                <small>Start as baby in 3D Hospital!</small>
+              </button>
+              <button class="btn-bike-solo" id="btn-solo-bike" type="button">
+                🚲 3D Kid Bike Traffic Only
+                <small>Jump straight into forward highway traffic!</small>
               </button>
             </div>
             <button class="btn-guide-open" id="btn-menu-guide" type="button">
@@ -291,14 +295,15 @@
               <input type="checkbox" id="chk-aifill" />
               Add AI rivals (off for Friends-Only)
             </label>
-            <label class="toggle-lbl">
-              <input type="checkbox" id="chk-hospital-only" />
-              🏥 3D Hospital Escape Only
-            </label>
+            <select id="sel-start-stage" aria-label="Starting stage">
+              <option value="full" selected>🧬→🚲 Full 5-Stage Life Journey</option>
+              <option value="hospital">🏥🚗 Start at 3D Hospital Escape</option>
+              <option value="bike">🚲 Start at 3D Kid Bike Traffic</option>
+            </select>
             <select id="sel-length" aria-label="Track length">
-              <option value="10400">Short (~35s)</option>
-              <option value="12800" selected>Standard (~45s)</option>
-              <option value="16400">Marathon (~60s)</option>
+              <option value="13000">Short (~40s)</option>
+              <option value="16500" selected>Standard (~55s)</option>
+              <option value="21000">Marathon (~75s)</option>
             </select>
           </div>
 

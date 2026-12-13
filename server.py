@@ -224,8 +224,8 @@ class Room:
         self.clients = {}  # cid -> Client
         self.phase = "lobby"  # lobby | countdown | racing | finished
         self.ai_fill = public  # Private rooms are friends-only (no AI) by default!
-        self.hospital_only = False  # False = Full 2D->3D Journey, True = Start straight in 3D Hospital Escape!
-        self.track_length = 12800
+        self.start_stage = "full"  # full | hospital | bike
+        self.track_length = 16500
         self.seed = random.randint(1000, 9999999)
         self.start_ts = 0.0
         self.results = []
@@ -276,7 +276,7 @@ class Room:
             "phase": self.phase,
             "hostId": self.host_id,
             "aiFill": self.ai_fill,
-            "hospitalOnly": self.hospital_only,
+            "startStage": self.start_stage,
             "trackLength": self.track_length,
             "players": self.roster(),
         })
@@ -354,7 +354,7 @@ class Room:
             "seed": self.seed,
             "trackLength": self.track_length,
             "aiFill": self.ai_fill,
-            "hospitalOnly": self.hospital_only,
+            "startStage": self.start_stage,
             "countdown": 10.0,
             "players": self.roster(),
         })
@@ -517,10 +517,10 @@ async def handle_ws_message(client: Client, msg: dict):
     if t == "config" and client.room and client.room.host_id == client.id:
         if "aiFill" in msg:
             client.room.ai_fill = bool(msg["aiFill"])
-        if "hospitalOnly" in msg:
-            client.room.hospital_only = bool(msg["hospitalOnly"])
+        if "startStage" in msg and msg["startStage"] in ("full", "hospital", "bike"):
+            client.room.start_stage = msg["startStage"]
         if "trackLength" in msg:
-            client.room.track_length = max(6000, min(18000, int(msg["trackLength"])))
+            client.room.track_length = max(9000, min(24000, int(msg["trackLength"])))
         await client.room.broadcast_lobby()
         return
 

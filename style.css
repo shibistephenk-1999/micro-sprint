@@ -283,19 +283,19 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
 
 .solo-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
-@media (max-width: 560px) { .solo-row { grid-template-columns: 1fr; } }
-.btn-hosp-solo {
+@media (max-width: 680px) { .solo-row { grid-template-columns: 1fr; } }
+.btn-hosp-solo, .btn-bike-solo {
   width: 100%;
   border: 1px solid rgba(56, 189, 248, 0.55);
   border-radius: 11px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(34, 197, 94, 0.22));
   color: #e0f7ff;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -303,8 +303,13 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
   justify-content: center;
   gap: 2px;
 }
-.btn-hosp-solo:hover { filter: brightness(1.12); }
-.btn-hosp-solo small { font-size: 0.72rem; font-weight: 500; opacity: 0.9; }
+.btn-bike-solo {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(239, 68, 68, 0.22));
+  color: #fef3c7;
+}
+.btn-hosp-solo:hover, .btn-bike-solo:hover { filter: brightness(1.12); }
+.btn-hosp-solo small, .btn-bike-solo small { font-size: 0.7rem; font-weight: 500; opacity: 0.9; }
 .chaos-banner {
   position: absolute;
   top: 14px;
@@ -481,19 +486,19 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
   .emote-bar { display: none !important; }
   .solo-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
-@media (max-width: 560px) { .solo-row { grid-template-columns: 1fr; } }
-.btn-hosp-solo {
+@media (max-width: 680px) { .solo-row { grid-template-columns: 1fr; } }
+.btn-hosp-solo, .btn-bike-solo {
   width: 100%;
   border: 1px solid rgba(56, 189, 248, 0.55);
   border-radius: 11px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(34, 197, 94, 0.22));
   color: #e0f7ff;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -501,8 +506,13 @@ kbd.k-rocket { background: linear-gradient(180deg, #ff997a, #ff5e3a); color: #1b
   justify-content: center;
   gap: 2px;
 }
-.btn-hosp-solo:hover { filter: brightness(1.12); }
-.btn-hosp-solo small { font-size: 0.72rem; font-weight: 500; opacity: 0.9; }
+.btn-bike-solo {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(239, 68, 68, 0.22));
+  color: #fef3c7;
+}
+.btn-hosp-solo:hover, .btn-bike-solo:hover { filter: brightness(1.12); }
+.btn-hosp-solo small, .btn-bike-solo small { font-size: 0.7rem; font-weight: 500; opacity: 0.9; }
 .chaos-banner { top: 8px; font-size: 0.72rem; padding: 4px 10px; max-width: 58vw; }
   .boost-hud { bottom: auto; top: 6px; right: 8px; width: 122px; padding: 4px 7px; }
   .boost-hud-top { font-size: 0.68rem; margin-bottom: 3px; }
