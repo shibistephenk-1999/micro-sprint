@@ -48,6 +48,7 @@
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   if (typeof Hospital3D !== "undefined") Hospital3D.init(stage);
+  if (typeof BioCutscenes !== "undefined") BioCutscenes.init();
 
   const tex = BioTextures.init();
 
@@ -140,6 +141,7 @@
     specBar: document.getElementById("spectate-bar"),
     specName: document.getElementById("spec-name"),
     btnMemes: document.getElementById("btn-memes"),
+    btnScenes: document.getElementById("btn-scenes"),
     mute: document.getElementById("btn-mute")
   };
 
@@ -180,6 +182,7 @@
   if (ui.btnTouchToggle) ui.btnTouchToggle.textContent = isTouchDevice ? "📱 Pad: ON" : "📱 Pad: OFF";
   let isMultiplayer = false;
   let lastSoloStage = "full"; // full | hospital | bike
+  let cutscenePause = false;
   let hospBannerTimer = null;
   let currentRoom = null;
   let state = "menu"; // menu | lobby | countdown | playing | ended | spectating
@@ -421,6 +424,28 @@
     }, dur);
   }
 
+  function playStageCutscene(kind, soloDur, mpDur, onDone) {
+    if (typeof BioCutscenes === "undefined" || !BioCutscenes.isEnabled()) {
+      if (onDone) onDone();
+      return;
+    }
+    const dur = isMultiplayer ? mpDur : soloDur;
+    if (!isMultiplayer) {
+      cutscenePause = true;
+    } else if (player) {
+      // Protect racer with temporary shield during multiplayer cutscene!
+      player.shieldTimer = Math.max(player.shieldTimer, dur + 1.2);
+    }
+    BioCutscenes.play(kind, {
+      color: myColor,
+      duration: dur,
+      onDone: () => {
+        cutscenePause = false;
+        if (onDone) onDone();
+      }
+    });
+  }
+
   const eventsApi = {
     get isMultiplayer() { return isMultiplayer; },
     get chaosEvent() { return activeChaosEvent; },
@@ -430,22 +455,30 @@
     spawnRocket,
     useGadget,
     shake: (mag) => { shakeMag = Math.max(shakeMag, mag); },
+    onBabyMorph: (sw) => {
+      if (sw.isPlayer) playStageCutscene("egg", 2.1, 1.5);
+    },
     onEnterHospital: (sw) => {
       if (sw.isPlayer) {
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
-        // Dramatic delivery scream as baby bursts into the Maternity Room, then non-stop crying!
+        // Dramatic delivery scream + Doctor-to-Mother handoff & Baby Room Escape cutscene!
         BioAudio.birthScream();
-        setTimeout(() => BioAudio.babyCry(true), 680);
-        babyCryCooldown = 1.65;
+        setTimeout(() => BioAudio.babyCry(true), 850);
+        babyCryCooldown = 4.0;
         shakeMag = Math.max(shakeMag, 11);
-        showHospitalBanner("🗣️ AAAAAHHH!! BORN IN MATERNITY WARD! ESCAPE THE HOSPITAL! 😭🚨", 4200);
+        playStageCutscene("hospital", 3.8, 2.8, () => {
+          babyCryCooldown = 0.6;
+          showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 4000);
+        });
       }
     },
     onEnterRoad: (sw) => {
       if (sw.isPlayer) {
         BioAudio.honk();
         shakeMag = Math.max(shakeMag, 7);
-        showHospitalBanner("🚗 ESCAPED HOSPITAL! WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4800);
+        playStageCutscene("road", 2.3, 1.6, () => {
+          showHospitalBanner("🚗 WATCH LEFT FOR CARS & TRUCKS — CROSS TO SAFETY! 🚦", 4600);
+        });
       }
     },
     onRoadDeath: (sw, kind) => {
@@ -468,13 +501,17 @@
       if (sw.isPlayer) {
         BioAudio.levelUp();
         shakeMag = Math.max(shakeMag, 8);
-        showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC! 🏁", 4600);
+        playStageCutscene("bike", 2.4, 1.7, () => {
+          showHospitalBanner("🚲 GREW UP INTO A KID! WEAVE PAST FORWARD TRAFFIC! 🏁", 4400);
+        });
       }
     },
     onGrowOld: (sw) => {
       if (sw.isPlayer) {
         BioAudio.levelUp();
-        showHospitalBanner("👴 AGE 80+ GOLDEN YEARS! WALK TO THE PEARLY GATES AT AGE 100! ☁️", 4600);
+        playStageCutscene("elder", 2.4, 1.7, () => {
+          showHospitalBanner("👴 AGE 80+ GOLDEN YEARS! WALK TO THE PEARLY GATES AT AGE 100! ☁️", 4400);
+        });
       }
     }
   };
@@ -507,6 +544,8 @@
     physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
+    cutscenePause = false;
+    if (typeof BioCutscenes !== "undefined") BioCutscenes.finish();
     babyCryCooldown = startStage === "hospital" ? 0.65 : 1.65;
     countdownTotal = 10.0;
     countdownLeft = countdownTotal;
@@ -770,7 +809,7 @@
       updateMultiplayerEndHeader();
       renderLeaderboard(serverResults);
       refreshSpectateButton();
-      ui.end.classList.remove("hidden");
+      playStageCutscene("rip", 2.3, 2.0, () => ui.end.classList.remove("hidden"));
       return;
     }
 
@@ -797,10 +836,11 @@
     ui.endStats.textContent = `Lived to Age 100 · Placed ${ordinal(myRank)} of ${swimmers.length} · Time: ${player.finishTime.toFixed(2)}s`;
     renderLeaderboard(rows);
     refreshSpectateButton();
-    ui.end.classList.remove("hidden");
+    playStageCutscene("rip", 2.4, 2.0, () => ui.end.classList.remove("hidden"));
   }
 
   function update(dt) {
+    if (cutscenePause) return;
     if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - 26 * dt);
 
     // 10-second Pre-Race Briefing Countdown -> automatically switches to clear 3-2-1-GO over live track!
@@ -831,11 +871,15 @@
         ui.boostHud.classList.remove("hidden");
         if (isTouchDevice) ui.touchHud.classList.remove("hidden");
         BioAudio.beep(true);
-        // If starting directly in 3D Hospital Escape, trigger the delivery scream right on GO!
+        // If starting directly in 3D Hospital Escape, trigger the delivery scream + Mom's-hands escape cutscene right on GO!
         if (player && player.inHospital && !player.onRoad) {
           BioAudio.birthScream();
-          babyCryCooldown = 1.05;
-          showHospitalBanner("🗣️ AAAAAHHH!! IT'S A RUNNER! ESCAPE THE HOSPITAL! 😭🚨", 3800);
+          setTimeout(() => BioAudio.babyCry(true), 850);
+          babyCryCooldown = 4.0;
+          playStageCutscene("hospital", 3.8, 2.8, () => {
+            babyCryCooldown = 0.6;
+            showHospitalBanner("🏥 ESCAPED MOM'S HANDS! RUN OUT OF THE HOSPITAL! 😭🚨", 3800);
+          });
         }
         goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
@@ -2032,6 +2076,13 @@
 
   window.addEventListener("keydown", (e) => {
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (typeof BioCutscenes !== "undefined" && BioCutscenes.isPlaying()) {
+      if (e.code === "Space" || e.code === "Enter" || e.code === "Escape") {
+        e.preventDefault();
+        BioCutscenes.finish();
+      }
+      return;
+    }
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
     if ((e.code === "KeyR" || e.code === "Space") && !e.repeat) {
@@ -2182,6 +2233,14 @@
     showMemes = !showMemes;
     ui.btnMemes.textContent = showMemes ? "🖼️ Memes: ON" : "🖼️ Memes: OFF";
   };
+  if (ui.btnScenes) {
+    ui.btnScenes.onclick = () => {
+      if (typeof BioCutscenes === "undefined") return;
+      const next = !BioCutscenes.isEnabled();
+      BioCutscenes.setEnabled(next);
+      ui.btnScenes.textContent = next ? "🎬 Scenes: ON" : "🎬 Scenes: OFF";
+    };
+  }
   document.getElementById("btn-full").onclick = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
     else document.exitFullscreen?.().catch(() => {});

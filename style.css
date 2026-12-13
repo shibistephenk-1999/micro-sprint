@@ -132,6 +132,36 @@ html, body {
   width: 100%;
   height: 100%;
 }
+.cutscene-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: #04070d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#cutscene-canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.btn-skip-cutscene {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  border: 1.5px solid rgba(94, 242, 255, 0.65);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn-skip-cutscene:hover { background: rgba(94, 242, 255, 0.25); }
 
 .countdown {
   position: absolute;

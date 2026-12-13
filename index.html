@@ -31,6 +31,7 @@
         </div>
         <span class="pill rocket-pill hidden" id="hud-rocket" title="Left Click, Space, or R to use active gadget">🚀 ROCKET [Click/Space/R]</span>
         <button class="btn-sm" id="btn-touch-toggle" type="button" title="Toggle On-Screen Touch Controls">📱 Pad</button>
+        <button class="btn-sm" id="btn-scenes" type="button" title="Toggle Stage Transition Cutscenes">🎬 Scenes: ON</button>
         <button class="btn-sm" id="btn-memes" type="button" title="Toggle Meme Background">🖼️ Memes: ON</button>
         <button class="btn-sm" id="btn-guide" type="button" title="Controls & How to Play">? Guide</button>
         <button class="btn-sm" id="btn-full" type="button" title="Toggle Fullscreen">⛶ Full</button>
@@ -75,6 +76,12 @@
           <button class="t-btn t-fire hidden" id="t-fire" type="button">🚀<small>USE</small></button>
           <button class="t-btn t-boost" id="t-boost" type="button">⚡<small>BOOST</small></button>
         </div>
+      </div>
+
+      <!-- Widescreen Animated Stage-Transition Cutscene Overlay -->
+      <div class="cutscene-overlay hidden" id="cutscene-overlay">
+        <canvas id="cutscene-canvas" width="960" height="540"></canvas>
+        <button class="btn-skip-cutscene" id="btn-skip-cutscene" type="button">Skip Cutscene ⏭</button>
       </div>
 
       <!-- Fancy 10-Second Pre-Race Briefing & Countdown -->
@@ -350,6 +357,7 @@
   <script src="textures.js"></script>
   <script src="entities.js"></script>
   <script src="hospital3d.js"></script>
+  <script src="cutscenes.js"></script>
   <script src="net.js"></script>
   <script src="game.js"></script>
 </body>

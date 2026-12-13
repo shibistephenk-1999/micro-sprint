@@ -899,6 +899,7 @@ class Swimmer {
         events.burst(this.x, this.y, "#ffd166", 28);
         events.burst(this.x, this.y, "#ff99cc", 18);
         events.callout(this.x, this.y - 30, "👶 BABY MODE! HEAD TO THE HOSPITAL! 🏥", "#ffd166");
+        if (events.onBabyMorph) events.onBabyMorph(this);
       } else {
         events.burst(this.x, this.y, "#ffd166", 12);
       }

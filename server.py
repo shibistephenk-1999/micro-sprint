@@ -37,6 +37,7 @@ ALLOWED_FILES = {
     "/textures.js": "textures.js",
     "/entities.js": "entities.js",
     "/hospital3d.js": "hospital3d.js",
+    "/cutscenes.js": "cutscenes.js",
     "/net.js": "net.js",
     "/game.js": "game.js",
     "/assets/meme2.jpg": "assets/meme2.jpg",
