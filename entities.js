@@ -297,13 +297,13 @@ class Swimmer {
     }
 
     const chaos = events.chaosEvent || null;
-    // Stamina & timers (Caffeine Rush grants infinite ATP!)
+    // Stamina & timers (Caffeine Rush grants infinite Boost!)
     this.boosting = false;
-    if (wantBoost && (this.stamina > 8 || chaos === "caffeine")) {
+    if (wantBoost && (this.stamina > 6 || chaos === "caffeine")) {
       this.boosting = true;
-      if (chaos !== "caffeine") this.stamina = Math.max(0, this.stamina - 42 * dt);
+      if (chaos !== "caffeine") this.stamina = Math.max(0, this.stamina - 34 * dt);
     } else {
-      this.stamina = Math.min(100, this.stamina + (chaos === "caffeine" ? 55 : 20) * dt);
+      this.stamina = Math.min(100, this.stamina + (chaos === "caffeine" ? 55 : 24) * dt);
     }
     if (this.boostTimer > 0) this.boostTimer -= dt;
     if (this.turboTimer > 0) this.turboTimer -= dt;

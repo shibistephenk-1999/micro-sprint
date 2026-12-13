@@ -50,6 +50,17 @@
         <button class="emote-btn" data-emote="3" type="button"><kbd>4</kbd> BONK! 💀</button>
       </div>
 
+      <!-- Prominent Live Boost Meter Bar -->
+      <div class="boost-hud hidden" id="boost-hud" aria-label="Boost meter">
+        <div class="boost-hud-top">
+          <span class="boost-hud-lbl">⚡ BOOST <small>(Hold D / →)</small></span>
+          <span class="boost-hud-pct" id="boost-pct">100%</span>
+        </div>
+        <div class="boost-hud-track">
+          <div class="boost-hud-fill" id="boost-hud-fill"></div>
+        </div>
+      </div>
+
       <!-- Fancy 10-Second Pre-Race Briefing & Countdown -->
       <div class="countdown hidden" id="countdown-banner">
         <div class="briefing-card" id="briefing-card">
@@ -82,10 +93,10 @@
                   <div class="key-row"><kbd class="k-big">←</kbd><kbd class="k-big">↓</kbd><kbd class="k-big">→</kbd></div>
                 </div>
               </div>
-              <div class="b-caption">Steer freely up, down, forward &amp; brake</div>
+              <div class="b-caption">Steer freely · Hold <kbd>D</kbd> / <kbd>→</kbd> to <b>Boost ⚡</b></div>
               <div class="boost-key-row">
-                <kbd class="k-wide">SPACE</kbd> <span class="key-or">/</span> <kbd class="k-wide">SHIFT</kbd>
-                <span><b>Tail Boost</b> (ATP)</span>
+                <kbd class="k-big">D</kbd> <span class="key-or">/</span> <kbd class="k-big">→</kbd> <span class="key-or">/</span> <kbd class="k-wide">SPACE</kbd>
+                <span><b>Tail Boost</b> (Boost Bar)</span>
               </div>
               <div class="boost-key-row">
                 <kbd class="k-wide k-rocket">LEFT CLICK</kbd> <span class="key-or">/</span> <kbd class="k-wide k-rocket">SPACE</kbd> <span class="key-or">/</span> <kbd class="k-big k-rocket">R</kbd>
@@ -194,8 +205,8 @@
             <section class="guide-box">
               <h3>🎮 Controls</h3>
               <ul>
-                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> — Steer smoothly in all directions</li>
-                <li><kbd>Space</kbd> or <kbd>Shift</kbd> — <b>Tail Boost</b> (uses golden ATP bar)</li>
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> — Steer smoothly (hold <kbd>D</kbd> or <kbd>→</kbd> to <b>Tail Boost ⚡</b>!)</li>
+                <li><kbd>Space</kbd> or <kbd>Shift</kbd> — Also activates <b>Tail Boost</b> (uses Boost bar)</li>
                 <li><kbd>Left Click</kbd>, <kbd>Space</kbd>, or <kbd>R</kbd> — <b>Fire Homing Rocket 🚀</b> at the nearest rival</li>
                 <li><kbd>M</kbd> — Mute Sound</li>
               </ul>

@@ -78,6 +78,9 @@
     net: document.getElementById("hud-net"),
     rocketPill: document.getElementById("hud-rocket"),
     stamina: document.getElementById("stamina-p1"),
+    boostHud: document.getElementById("boost-hud"),
+    boostHudFill: document.getElementById("boost-hud-fill"),
+    boostPct: document.getElementById("boost-pct"),
     chaosBanner: document.getElementById("chaos-banner"),
     emoteBar: document.getElementById("emote-bar"),
     hatPicker: document.getElementById("hat-picker"),
@@ -412,6 +415,7 @@
     lastChaosSlot = -1;
     ui.chaosBanner.classList.add("hidden");
     ui.emoteBar.classList.add("hidden");
+    ui.boostHud.classList.add("hidden");
     serverResults = [];
     allFinished = false;
     spectateTarget = null;
@@ -484,10 +488,13 @@
   }
 
   function getPlayerInput() {
+    const moveRight = keys.has("KeyD") || keys.has("ArrowRight");
+    const moveLeft = keys.has("KeyA") || keys.has("ArrowLeft");
     return {
-      x: (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0),
+      x: (moveRight ? 1 : 0) - (moveLeft ? 1 : 0),
       y: (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0),
-      boost: keys.has("Space") || keys.has("ShiftLeft") || keys.has("ShiftRight")
+      // Holding D or Right Arrow doubles as Tail Boost! (Space / Shift also still work)
+      boost: moveRight || keys.has("Space") || keys.has("ShiftLeft") || keys.has("ShiftRight")
     };
   }
 
@@ -693,6 +700,7 @@
         ui.bigCount.textContent = "GO!";
         ui.countdownBar.style.width = "0%";
         ui.emoteBar.classList.remove("hidden");
+        ui.boostHud.classList.remove("hidden");
         BioAudio.beep(true);
         goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
@@ -782,6 +790,7 @@
         if (s.isPlayer) {
           playerJustFinished = true;
           ui.emoteBar.classList.add("hidden");
+          ui.boostHud.classList.add("hidden");
           if (isMultiplayer) {
             MicroNet.send({ t: "done", time: elapsed, stats: s.stats });
           }
@@ -971,7 +980,11 @@
       const rank = sorted.indexOf(player) + 1;
       ui.rank.textContent = `Rank: ${rank} / ${swimmers.length}`;
       ui.time.textContent = `${elapsed.toFixed(1)}s`;
-      ui.stamina.style.width = `${player.stamina.toFixed(0)}%`;
+      const pct = Math.round(player.stamina);
+      ui.stamina.style.width = `${pct}%`;
+      ui.boostHudFill.style.width = `${pct}%`;
+      ui.boostPct.textContent = activeChaosEvent === "caffeine" ? "∞ MAX" : `${pct}%`;
+      ui.boostHud.classList.toggle("active", player.boosting || activeChaosEvent === "caffeine");
       if (player.items.length > 0) {
         const nextKind = player.items[0];
         const extra = player.items.length > 1 ? ` +1` : "";
@@ -1696,6 +1709,8 @@
     ui.specBar.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.lobby.classList.add("hidden");
+    ui.emoteBar.classList.add("hidden");
+    ui.boostHud.classList.add("hidden");
     ui.start.classList.remove("hidden");
   };
   document.getElementById("btn-restart").onclick = () => {
