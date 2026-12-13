@@ -452,15 +452,34 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .room-code { color: #5ef2ff; letter-spacing: 0.14em; font-family: monospace; font-size: 1.4rem; }
 .copy-btn { background: rgba(94, 242, 255, 0.18); border-color: rgba(94, 242, 255, 0.45); }
 
+.roster-hdr {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 10px; padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(94, 242, 255, 0.08);
+  border: 1px solid rgba(94, 242, 255, 0.22);
+  font-size: 0.8rem; font-weight: 700; color: #c7f4ff;
+}
+.live-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #38ef7d; box-shadow: 0 0 8px #38ef7d; flex-shrink: 0;
+}
+.roster-toast { margin-left: auto; font-size: 0.74rem; color: #7dffb0; font-weight: 600; }
+
 .roster {
   display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
-  margin: 12px 0; text-align: left;
+  margin: 8px 0 12px; text-align: left;
 }
 .roster-item {
   display: flex; align-items: center; gap: 8px;
-  padding: 7px 10px; border-radius: 9px;
+  padding: 8px 11px; border-radius: 9px;
   background: rgba(255,255,255,0.06);
-  font-size: 0.84rem; font-weight: 600;
+  border: 1px solid rgba(255,255,255,0.08);
+  font-size: 0.85rem; font-weight: 600;
+}
+.roster-item.me {
+  border-color: rgba(94, 242, 255, 0.55);
+  background: rgba(94, 242, 255, 0.13);
 }
 .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
 .host-crown { margin-left: auto; font-size: 0.72rem; color: #ffd166; }

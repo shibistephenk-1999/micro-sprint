@@ -71,6 +71,8 @@
     btnJoin: document.getElementById("btn-join"),
     lobbyTag: document.getElementById("lobby-type-tag"),
     lobbyCode: document.getElementById("lobby-code"),
+    lobbyCount: document.getElementById("lobby-count"),
+    lobbyToast: document.getElementById("lobby-toast"),
     lobbyRoster: document.getElementById("lobby-roster"),
     hostControls: document.getElementById("host-controls"),
     chkAiFill: document.getElementById("chk-aifill"),
@@ -987,22 +989,46 @@
     }
   });
 
+  let prevLobbyIds = new Set();
+  let lobbyToastTimer = null;
+
   MicroNet.on("room", (room) => {
+    const prevIds = prevLobbyIds;
+    const nextIds = new Set(room.players.map((p) => p.id));
+    if (currentRoom && currentRoom.code === room.code) {
+      const joined = room.players.find((p) => !prevIds.has(p.id));
+      if (joined) {
+        ui.lobbyToast.textContent = `+ ${joined.name} joined!`;
+        clearTimeout(lobbyToastTimer);
+        lobbyToastTimer = setTimeout(() => { ui.lobbyToast.textContent = ""; }, 3500);
+      } else if (nextIds.size < prevIds.size) {
+        ui.lobbyToast.textContent = "A player left the room";
+        clearTimeout(lobbyToastTimer);
+        lobbyToastTimer = setTimeout(() => { ui.lobbyToast.textContent = ""; }, 3000);
+      }
+    } else {
+      ui.lobbyToast.textContent = "";
+    }
+    prevLobbyIds = nextIds;
+
     currentRoom = room;
     if (room.phase === "lobby") {
       state = "lobby";
       ui.start.classList.add("hidden");
       ui.end.classList.add("hidden");
+      ui.specBar.classList.add("hidden");
       ui.lobby.classList.remove("hidden");
     }
     ui.lobbyTag.textContent = room.public
       ? "PUBLIC GLOBAL LOBBY"
       : room.hasPassword ? "🔒 PRIVATE PASSWORD ROOM" : "PRIVATE FRIENDS ROOM";
     ui.lobbyCode.textContent = room.code;
+    ui.lobbyCount.textContent = `Players in Room (${room.players.length} / 12)`;
     ui.chkAiFill.checked = room.aiFill;
     ui.selLength.value = String(room.trackLength);
 
-    const isHost = room.hostId === MicroNet.getId();
+    const myId = MicroNet.getId();
+    const isHost = room.hostId === myId;
     ui.hostControls.style.opacity = isHost ? "1" : "0.6";
     ui.chkAiFill.disabled = !isHost;
     ui.selLength.disabled = !isHost;
@@ -1012,12 +1038,12 @@
     ui.lobbyRoster.textContent = "";
     room.players.forEach((p) => {
       const el = document.createElement("div");
-      el.className = "roster-item";
+      el.className = "roster-item" + (p.id === myId ? " me" : "");
       const dot = document.createElement("span");
       dot.className = "dot";
       dot.style.background = safeColor(p.color);
       const nameSpan = document.createElement("span");
-      nameSpan.textContent = p.name;
+      nameSpan.textContent = p.id === myId ? `${p.name} (You)` : p.name;
       el.append(dot, nameSpan);
       if (p.isHost) {
         const crown = document.createElement("span");
