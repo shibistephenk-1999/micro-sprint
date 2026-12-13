@@ -103,7 +103,8 @@ const MicroNet = (() => {
         Math.round(player.vx),
         Math.round(player.vy),
         player.boosting || player.boostTimer > 0 ? 1 : 0,
-        player.shieldTimer > 0 ? 1 : 0
+        player.shieldTimer > 0 ? 1 : 0,
+        player.isBaby ? 1 : 0
       ]
     });
   }

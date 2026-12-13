@@ -67,6 +67,13 @@ const BioAudio = {
   chaosEvent() {
     [330, 440, 660].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, "sawtooth", 0.06, 1.1), i * 80));
   },
+  babyMorph() {
+    [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, "sine", 0.09, 1.08), i * 55));
+  },
+  squeak() {
+    this.tone(640, 0.1, "sine", 0.08, 1.65);
+    setTimeout(() => this.tone(860, 0.09, "sine", 0.06, 0.72), 70);
+  },
   win() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
   }
@@ -98,6 +105,7 @@ class Swimmer {
     this.spinTimer = 0; // Hilarious pinwheel spin-out animation!
     this.spinAngle = 0;
     this.dizzyTimer = 0; // Flips Up/Down steering for 3s!
+    this.isBaby = false; // Transforms into a crawling baby upon reaching the Egg!
     this.items = []; // Up to 2 active chaos gadgets: rocket | mine | yoink | dizzy
     this.emoteText = "";
     this.emoteTimer = 0;
@@ -127,7 +135,7 @@ class Swimmer {
   }
 
   applyNetSnapshot(arr) {
-    // [x, y, vx, vy, boost, shield]
+    // [x, y, vx, vy, boost, shield, isBaby]
     this.netTarget.x = arr[0];
     this.netTarget.y = arr[1];
     this.netTarget.vx = arr[2];
@@ -135,6 +143,7 @@ class Swimmer {
     this.netTarget.ts = performance.now();
     this.boosting = Boolean(arr[4]);
     this.shieldTimer = arr[5] ? 1.0 : 0;
+    if (arr.length >= 7 && arr[6]) this.isBaby = true;
   }
 
   updateRemote(dt, H) {
@@ -251,7 +260,7 @@ class Swimmer {
       }
 
       // 5b. Dodge the Mega-Macrophage Boss guarding the Egg!
-      if (track.boss && track.boss.stunTimer <= 0 && this.turboTimer <= 0) {
+      if (!this.isBaby && track.boss && track.boss.stunTimer <= 0 && this.turboTimer <= 0) {
         const dx = track.boss.x - this.x, dy = track.boss.y - this.y;
         if (dx > -40 && dx < 260 && Math.abs(dy) < track.boss.r + 58) {
           const away = dy >= 0 ? -1 : 1;
@@ -259,9 +268,21 @@ class Swimmer {
         }
       }
 
-      // 6. Final sprint straight into the Egg!
-      if (track.egg.x - this.x < 420) {
-        steerY = (track.egg.y - this.y) * 0.05;
+      // 5c. Phase 2: Weave around bouncy canal cushions!
+      if (this.isBaby && this.turboTimer <= 0 && track.cushions) {
+        for (const cu of track.cushions) {
+          const dx = cu.x - this.x, dy = cu.y - this.y;
+          if (dx > -20 && dx < 210 && Math.abs(dy) < cu.r + 48) {
+            steerY += (dy >= 0 ? -1 : 1) * 3.8;
+          }
+        }
+      }
+
+      // 6. Aim for Egg checkpoint in Phase 1, or Outside World portal in Phase 2!
+      if (!this.isBaby && track.egg.x - this.x < 340 && track.egg.x - this.x > -40) {
+        steerY += (track.egg.y - this.y) * 0.032;
+      } else if (this.isBaby && track.finishX - this.x < 360) {
+        steerY += (H * 0.5 - this.y) * 0.02;
       }
 
       ax = 1;
@@ -269,7 +290,7 @@ class Swimmer {
 
       // Smart aggressive boosting: burst when stamina > 26% on clear lanes or final stretch
       if (!this.slowed && this.stunTimer <= 0) {
-        if (this.stamina > 58 || (this.boosting && this.stamina > 18) || (track.egg.x - this.x < 900 && this.stamina > 12)) {
+        if (this.stamina > 58 || (this.boosting && this.stamina > 18) || (track.finishX - this.x < 900 && this.stamina > 12)) {
           wantBoost = true;
         }
       }
@@ -399,6 +420,20 @@ class Swimmer {
             events.callout(this.x, this.y - 18, "TURBO!", "#ff4fd8");
             events.burst(orb.x, orb.y, "#ff4fd8", 16);
           }
+        } else if (orb.kind === "milk") {
+          this.stamina = 100;
+          this.boostTimer = Math.max(this.boostTimer, 1.0);
+          if (this.isPlayer) {
+            BioAudio.orb();
+            events.callout(this.x, this.y - 22, "🍼 MILK BOOST!", "#7dd3fc");
+            events.burst(orb.x, orb.y, "#7dd3fc", 14);
+          }
+        } else if (orb.kind === "teddy") {
+          this.shieldTimer = 5.0;
+          if (this.isPlayer) {
+            BioAudio.shield();
+            events.callout(this.x, this.y - 22, "🧸 TEDDY SHIELD!", "#f472b6");
+          }
         } else if (orb.kind === "rocket" || orb.kind === "mine" || orb.kind === "yoink" || orb.kind === "dizzy") {
           const labels = {
             rocket: ["🚀 ROCKET!", "#ff7b54"],
@@ -489,11 +524,58 @@ class Swimmer {
       }
     }
 
+    // Phase 2: Bouncy Pink Canal Cushion collisions
+    if (this.isBaby && track.cushions && this.turboTimer <= 0) {
+      for (const cu of track.cushions) {
+        const dx = this.x - cu.x, dy = this.y - cu.y;
+        const distSq = dx * dx + dy * dy;
+        const minD = this.r + 5 + cu.r;
+        if (distSq < minD * minD && distSq > 0.01) {
+          const d = Math.sqrt(distSq);
+          const nx = dx / d, ny = dy / d;
+          this.x = cu.x + nx * (minD + 3);
+          this.y = cu.y + ny * (minD + 3);
+          if (this.shieldTimer > 0) {
+            this.shieldTimer = 0;
+            if (this.isPlayer) { BioAudio.shieldBreak(); events.callout(this.x, this.y - 22, "🧸 BOUNCED SAFE!", "#f472b6"); }
+          } else {
+            this.vx = nx * 180 - 65;
+            this.vy = ny * 260;
+            this.triggerSpinOut(0.95);
+            if (this.isPlayer) {
+              BioAudio.squeak();
+              events.shake(6);
+              events.callout(this.x, this.y - 22, "SQUEAK! 👶", "#f48fb1");
+              events.burst(this.x, this.y, "#f48fb1", 10);
+            }
+          }
+        }
+      }
+    }
+
+    // Egg Transformation Checkpoint: reaching the Egg converts the swimmer into a real CRAWLING BABY!
+    if (!this.isBaby && this.x >= track.egg.x - 16) {
+      this.isBaby = true;
+      this.r = this.isPlayer || this.isRemote ? 13 : 11;
+      this.stamina = 100;
+      this.boostTimer = 0.85;
+      if (this.isPlayer) {
+        BioAudio.babyMorph();
+        events.shake(8);
+        events.burst(this.x, this.y, "#ffd166", 28);
+        events.burst(this.x, this.y, "#ff99cc", 18);
+        events.callout(this.x, this.y - 30, "👶 BABY MODE! CRAWL TO THE WORLD! ☀️", "#ffd166");
+      } else {
+        events.burst(this.x, this.y, "#ffd166", 12);
+      }
+    }
+
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Organic tissue channel bounds
-    const pad = 42;
+    // Organic tissue channel bounds (gentle rhythmic contraction pulse during Phase 2!)
+    const squeeze = this.isBaby ? Math.sin(this.x * 0.008) * 14 + 10 : 0;
+    const pad = 42 + squeeze;
     if (this.y < pad) { this.y = pad; this.vy = Math.abs(this.vy) * 0.45; }
     if (this.y > H - pad) { this.y = H - pad; this.vy = -Math.abs(this.vy) * 0.45; }
 
@@ -529,94 +611,195 @@ class Swimmer {
     const drawAngle = this.spinTimer > 0 ? angle + this.spinAngle : angle;
     ctx.rotate(drawAngle);
 
-    // Fast 2-pass tapered flagellum tail (6x faster than 12 individual stroke calls!)
-    const len = isHuman ? 38 : 28;
-    const tailCol = this.turboTimer > 0 ? "#ff85eb" : this.color;
-    ctx.strokeStyle = tailCol;
-    ctx.lineCap = "round";
+    if (this.isBaby) {
+      // ---- PHASE 2: REAL ANIMATED CRAWLING CARTOON BABY ----
+      const crawl = Math.sin(this.phase * 0.85);
+      const scale = isHuman ? 1.05 : 0.88;
+      ctx.scale(scale, scale);
 
-    // Inner thicker tail half
-    ctx.beginPath();
-    ctx.moveTo(-this.r * 0.85, 0);
-    for (let i = 1; i <= 5; i++) {
-      const t = i / 10;
-      ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
-    }
-    ctx.globalAlpha = isHuman ? 0.92 : 0.62;
-    ctx.lineWidth = isHuman ? 3.0 : 2.0;
-    ctx.stroke();
+      // Soft warm glow behind human babies
+      if (isHuman && tex) {
+        ctx.drawImage(this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan, -28, -28, 56, 56);
+      }
 
-    // Outer tapered tail tip
-    ctx.beginPath();
-    const midY = Math.sin(this.phase - 5 * 0.72) * (2.2 + 0.5 * 7.2);
-    ctx.moveTo(-this.r * 0.85 - 0.5 * len, midY);
-    for (let i = 6; i <= 10; i++) {
-      const t = i / 10;
-      ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
-    }
-    ctx.globalAlpha = isHuman ? 0.55 : 0.35;
-    ctx.lineWidth = isHuman ? 1.5 : 1.1;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+      // Back crawling arm & kicking leg
+      ctx.strokeStyle = "#f2be9b";
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-10, 5); ctx.lineTo(-15 - crawl * 6, 12); // back leg
+      ctx.moveTo(5, 4); ctx.lineTo(9 - crawl * 5, 12);     // back arm
+      ctx.stroke();
 
-    // Pre-baked glowing aura sprite for humans (zero per-frame gradient allocations!)
-    if (isHuman && tex) {
-      const gSpr = this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan;
-      ctx.drawImage(gSpr, -24, -24, 48, 48);
-    }
+      // Cute white diaper + chubby torso
+      ctx.fillStyle = "#ffe0c8";
+      ctx.beginPath();
+      ctx.ellipse(-2, 2, 12, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.ellipse(-8, 2, 7.5, 8.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Colored diaper pin / trim matching player's chosen color
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -5); ctx.lineTo(-4, 9);
+      ctx.stroke();
 
-    // Midpiece glowing energy collar
-    ctx.fillStyle = highEnergy ? "#ffd166" : "rgba(255,255,255,0.68)";
-    ctx.beginPath();
-    ctx.ellipse(-this.r * 0.85, 0, this.r * 0.45, this.r * 0.38, 0, 0, Math.PI * 2);
-    ctx.fill();
+      // Front crawling arm & leg (opposite phase so it really crawls!)
+      ctx.strokeStyle = "#ffd7ba";
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(-9, 6); ctx.lineTo(-14 + crawl * 7, 13); // front leg
+      ctx.moveTo(6, 5); ctx.lineTo(11 + crawl * 6, 13);   // front arm
+      ctx.stroke();
 
-    // Sculpted teardrop head
-    ctx.fillStyle = this.color;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, this.r * 1.32, this.r * 0.84, 0, 0, Math.PI * 2);
-    ctx.fill();
+      // Chubby baby head
+      ctx.fillStyle = "#ffd7ba";
+      ctx.beginPath();
+      ctx.arc(11, -3, 10.5, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Bright internal nucleus + glossy specular highlight
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.beginPath();
-    ctx.ellipse(this.r * 0.25, -this.r * 0.2, this.r * 0.46, this.r * 0.22, -0.2, 0, Math.PI * 2);
-    ctx.fill();
+      // Cute curly baby hair tuft
+      ctx.strokeStyle = "#6b4423";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(11, -13.5, 3.2, 0.2, Math.PI * 1.5);
+      ctx.stroke();
 
-    // Goofy Swimmer Hats & Accessories!
-    if (this.hat && this.hat !== "none") {
-      if (this.hat === "shades") {
-        ctx.fillStyle = "#111827";
-        ctx.fillRect(1, -6, 6, 4.5);
-        ctx.fillRect(1, 1.5, 6, 4.5);
-        ctx.fillStyle = "#5ef2ff";
-        ctx.fillRect(2, -5, 3, 2);
-        ctx.fillRect(2, 2.5, 3, 2);
-      } else if (this.hat === "crown") {
-        ctx.fillStyle = "#ffd166";
-        ctx.beginPath();
-        ctx.moveTo(-4, -8); ctx.lineTo(-3, -15); ctx.lineTo(0, -11); ctx.lineTo(3, -16); ctx.lineTo(5, -11); ctx.lineTo(7, -14); ctx.lineTo(6, -8);
-        ctx.closePath();
-        ctx.fill();
-      } else if (this.hat === "tophat") {
-        ctx.fillStyle = "#1e293b";
-        ctx.fillRect(-5, -11, 12, 3);
-        ctx.fillRect(-3, -20, 8, 9);
-        ctx.fillStyle = "#ff4d7d";
-        ctx.fillRect(-3, -13, 8, 2);
-      } else if (this.hat === "cowboy") {
-        ctx.fillStyle = "#b45309";
-        ctx.beginPath();
-        ctx.ellipse(1, -9, 10, 3, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#d97706";
-        ctx.fillRect(-4, -16, 10, 7);
-      } else if (this.hat === "horns") {
-        ctx.fillStyle = "#ef4444";
-        ctx.beginPath();
-        ctx.moveTo(-2, -7); ctx.lineTo(-6, -15); ctx.lineTo(1, -9);
-        ctx.moveTo(4, -7); ctx.lineTo(9, -15); ctx.lineTo(1, -9);
-        ctx.fill();
+      // Rosy cheek + happy determined eyes + tiny smile
+      ctx.fillStyle = "rgba(255, 115, 145, 0.55)";
+      ctx.beginPath();
+      ctx.arc(15, 0.5, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a1625";
+      ctx.beginPath();
+      ctx.arc(15.5, -5, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(16.2, -5.6, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw chosen Hat right on the baby's head!
+      if (this.hat && this.hat !== "none") {
+        ctx.save();
+        ctx.translate(10, -4);
+        if (this.hat === "shades") {
+          ctx.fillStyle = "#111827";
+          ctx.fillRect(2, -4, 7, 4.5);
+          ctx.fillStyle = "#5ef2ff";
+          ctx.fillRect(3, -3, 4, 2);
+        } else if (this.hat === "crown") {
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.moveTo(-5, -8); ctx.lineTo(-4, -16); ctx.lineTo(0, -11); ctx.lineTo(3, -17); ctx.lineTo(6, -11); ctx.lineTo(8, -15); ctx.lineTo(7, -8);
+          ctx.closePath(); ctx.fill();
+        } else if (this.hat === "tophat") {
+          ctx.fillStyle = "#1e293b";
+          ctx.fillRect(-6, -11, 14, 3);
+          ctx.fillRect(-4, -21, 10, 10);
+          ctx.fillStyle = "#ff4d7d";
+          ctx.fillRect(-4, -13, 10, 2);
+        } else if (this.hat === "cowboy") {
+          ctx.fillStyle = "#b45309";
+          ctx.beginPath(); ctx.ellipse(1, -9, 12, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#d97706";
+          ctx.fillRect(-5, -17, 12, 8);
+        } else if (this.hat === "horns") {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(-2, -8); ctx.lineTo(-7, -17); ctx.lineTo(1, -10);
+          ctx.moveTo(4, -8); ctx.lineTo(10, -17); ctx.lineTo(1, -10);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    } else {
+      // ---- PHASE 1: SWIMMER ----
+      // Fast 2-pass tapered flagellum tail (6x faster than 12 individual stroke calls!)
+      const len = isHuman ? 38 : 28;
+      const tailCol = this.turboTimer > 0 ? "#ff85eb" : this.color;
+      ctx.strokeStyle = tailCol;
+      ctx.lineCap = "round";
+
+      ctx.beginPath();
+      ctx.moveTo(-this.r * 0.85, 0);
+      for (let i = 1; i <= 5; i++) {
+        const t = i / 10;
+        ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
+      }
+      ctx.globalAlpha = isHuman ? 0.92 : 0.62;
+      ctx.lineWidth = isHuman ? 3.0 : 2.0;
+      ctx.stroke();
+
+      ctx.beginPath();
+      const midY = Math.sin(this.phase - 5 * 0.72) * (2.2 + 0.5 * 7.2);
+      ctx.moveTo(-this.r * 0.85 - 0.5 * len, midY);
+      for (let i = 6; i <= 10; i++) {
+        const t = i / 10;
+        ctx.lineTo(-this.r * 0.85 - t * len, Math.sin(this.phase - i * 0.72) * (2.2 + t * 7.2));
+      }
+      ctx.globalAlpha = isHuman ? 0.55 : 0.35;
+      ctx.lineWidth = isHuman ? 1.5 : 1.1;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      if (isHuman && tex) {
+        const gSpr = this.turboTimer > 0 ? tex.glowTurbo : tex.glowCyan;
+        ctx.drawImage(gSpr, -24, -24, 48, 48);
+      }
+
+      ctx.fillStyle = highEnergy ? "#ffd166" : "rgba(255,255,255,0.68)";
+      ctx.beginPath();
+      ctx.ellipse(-this.r * 0.85, 0, this.r * 0.45, this.r * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, this.r * 1.32, this.r * 0.84, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.ellipse(this.r * 0.25, -this.r * 0.2, this.r * 0.46, this.r * 0.22, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (this.hat && this.hat !== "none") {
+        if (this.hat === "shades") {
+          ctx.fillStyle = "#111827";
+          ctx.fillRect(1, -6, 6, 4.5);
+          ctx.fillRect(1, 1.5, 6, 4.5);
+          ctx.fillStyle = "#5ef2ff";
+          ctx.fillRect(2, -5, 3, 2);
+          ctx.fillRect(2, 2.5, 3, 2);
+        } else if (this.hat === "crown") {
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.moveTo(-4, -8); ctx.lineTo(-3, -15); ctx.lineTo(0, -11); ctx.lineTo(3, -16); ctx.lineTo(5, -11); ctx.lineTo(7, -14); ctx.lineTo(6, -8);
+          ctx.closePath();
+          ctx.fill();
+        } else if (this.hat === "tophat") {
+          ctx.fillStyle = "#1e293b";
+          ctx.fillRect(-5, -11, 12, 3);
+          ctx.fillRect(-3, -20, 8, 9);
+          ctx.fillStyle = "#ff4d7d";
+          ctx.fillRect(-3, -13, 8, 2);
+        } else if (this.hat === "cowboy") {
+          ctx.fillStyle = "#b45309";
+          ctx.beginPath();
+          ctx.ellipse(1, -9, 10, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#d97706";
+          ctx.fillRect(-4, -16, 10, 7);
+        } else if (this.hat === "horns") {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(-2, -7); ctx.lineTo(-6, -15); ctx.lineTo(1, -9);
+          ctx.moveTo(4, -7); ctx.lineTo(9, -15); ctx.lineTo(1, -9);
+          ctx.fill();
+        }
       }
     }
 
@@ -680,9 +863,15 @@ class Swimmer {
 
 function generateTrack(seed = 4242, length = 9600, H = 540) {
   const rand = mulberry32(seed);
-  const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], bokeh = [];
+  // Continuous 2-Phase Race:
+  // Phase 1 (0 -> eggX): Bio-Sprint to the Egg -> transforms every racer into a crawling baby!
+  // Phase 2 (eggX -> finishX): Crawl through the Uterine Tract & emerge into the sunlit Outside World!
+  const eggX = Math.round(length * 0.56);
+  const finishX = length;
+  const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], cushions = [], bokeh = [];
 
-  for (let x = 560; x < length - 460; x += 225) {
+  // Phase 1 obstacles & gadgets (0 -> eggX - 420)
+  for (let x = 560; x < eggX - 420; x += 225) {
     const roll = rand();
     if (roll < 0.40) {
       mucus.push({
@@ -729,6 +918,46 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
     }
   }
 
+  // Phase 2: Uterine Tract Crawl to the Outside World (eggX + 260 -> finishX - 320)
+  for (let x = eggX + 260; x < finishX - 300; x += 230) {
+    // Soft pink bouncy contraction cushions to weave between
+    if (rand() < 0.62) {
+      const baseY = 105 + rand() * (H - 210);
+      cushions.push({
+        x: x + rand() * 75,
+        y: baseY,
+        baseY,
+        r: 22 + rand() * 12,
+        amp: 28 + rand() * 50,
+        spd: 1.1 + rand() * 1.5,
+        ph: rand() * Math.PI * 2
+      });
+    }
+    if (rand() < 0.38) {
+      rings.push({ x: x + 40, y: 100 + rand() * (H - 200), r: 26 });
+    }
+    // Milk bottle boosts, teddy shields, AND chaos sabotage gadgets while crawling!
+    if (rand() < 0.72) {
+      const pRoll = rand();
+      const kind =
+        pRoll < 0.34 ? "milk" :
+        pRoll < 0.50 ? "teddy" :
+        pRoll < 0.66 ? "rocket" :
+        pRoll < 0.78 ? "mine" :
+        pRoll < 0.88 ? "yoink" : "dizzy";
+      orbs.push({ x: x + 135, y: 94 + rand() * (H - 188), r: 14, kind, taken: false });
+    }
+    if (rand() < 0.28) {
+      currents.push({
+        x: x,
+        y: 115 + rand() * (H - 230),
+        w: 240 + rand() * 170,
+        h: 66 + rand() * 20,
+        strength: 135 + rand() * 55
+      });
+    }
+  }
+
   for (let i = 0; i < 120; i++) {
     bokeh.push({
       x: rand() * (length + 800),
@@ -740,15 +969,19 @@ function generateTrack(seed = 4242, length = 9600, H = 540) {
   }
 
   const boss = {
-    x: length - 370,
+    x: eggX - 330,
     y: H / 2,
     baseY: H / 2,
-    r: 52,
+    r: 50,
     amp: 135,
     spd: 1.55,
     ph: rand() * Math.PI * 2,
     stunTimer: 0
   };
 
-  return { seed, length, egg: { x: length, y: H / 2, r: 66 }, boss, mucus, wbcs, rings, orbs, currents, bokeh };
+  return {
+    seed, length, eggX, finishX,
+    egg: { x: eggX, y: H / 2, r: 66 },
+    boss, mucus, wbcs, cushions, rings, orbs, currents, bokeh
+  };
 }

@@ -11,6 +11,7 @@
   const H = 540;
   let W = 960;
   let bgGrad = null;
+  let bgGradPhase2 = null;
 
   function resizeCanvas() {
     const rect = stage.getBoundingClientRect();
@@ -31,6 +32,14 @@
     bgGrad.addColorStop(0.5, "#0a334c");
     bgGrad.addColorStop(0.78, "#072033");
     bgGrad.addColorStop(1, "#100c20");
+
+    // Warm rosy-golden Phase 2 uterine tract canal gradient
+    bgGradPhase2 = ctx.createLinearGradient(0, 0, 0, H);
+    bgGradPhase2.addColorStop(0, "#240d1e");
+    bgGradPhase2.addColorStop(0.22, "#461836");
+    bgGradPhase2.addColorStop(0.5, "#642648");
+    bgGradPhase2.addColorStop(0.78, "#461836");
+    bgGradPhase2.addColorStop(1, "#240d1e");
   }
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
@@ -591,9 +600,9 @@
     const total = serverResults.length || (currentRoom ? currentRoom.players.length : 1);
     const myPlace = myRow && myRow.place ? ordinal(myRow.place) : null;
 
-    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — You Reached the Egg First!";
-    else if (myPlace) ui.endTitle.textContent = `Finished ${myPlace} Place!`;
-    else ui.endTitle.textContent = "You Reached the Egg!";
+    if (myPlace === "1st") ui.endTitle.textContent = "1st Place — Born Into the World! 👶☀️";
+    else if (myPlace) ui.endTitle.textContent = `Born in ${myPlace} Place! 👶☀️`;
+    else ui.endTitle.textContent = "Welcome to the Outside World! 👶☀️";
 
     const myTimeStr = myRow && myRow.time ? `${myRow.time.toFixed(2)}s` : `${player.finishTime.toFixed(2)}s`;
     ui.endStats.textContent = allFinished || finCount >= total
@@ -605,7 +614,8 @@
   function finishLocalRace(winnerSwimmer) {
     state = "ended";
     ui.specBar.classList.add("hidden");
-    burst(track.egg.x, track.egg.y, "#ffd166", 55);
+    burst(track.finishX, player ? player.y : H / 2, "#ffd166", 45);
+    burst(track.finishX, player ? player.y : H / 2, "#7dd3fc", 30);
     BioAudio.win();
 
     if (isMultiplayer) {
@@ -636,12 +646,12 @@
       color: s.color,
       stats: s.stats,
       status: "finished",
-      time: s.finished ? s.finishTime : elapsed + Math.max(0.05, (track.egg.x - s.x) / 260)
+      time: s.finished ? s.finishTime : elapsed + Math.max(0.05, (track.finishX - s.x) / 260)
     }));
     const myRank = sorted.indexOf(player) + 1;
     ui.endTitle.textContent = winnerSwimmer.isPlayer
-      ? "1st Place — You Reached the Egg First!"
-      : `${winnerSwimmer.label} Reached the Egg First!`;
+      ? "1st Place — Born Into the World! 👶☀️"
+      : `${winnerSwimmer.label} Made It to the World First! 👶☀️`;
     ui.endStats.textContent = `Finished ${ordinal(myRank)} of ${swimmers.length} · Time: ${elapsed.toFixed(2)}s`;
     renderLeaderboard(rows);
     refreshSpectateButton();
@@ -717,6 +727,13 @@
       w.y = w.baseY + Math.sin(elapsed * w.spd * wbcMult + w.ph) * w.amp;
     }
 
+    // Phase 2 bouncing pink canal cushions
+    if (track.cushions) {
+      for (const cu of track.cushions) {
+        cu.y = cu.baseY + Math.sin(elapsed * cu.spd + cu.ph) * cu.amp;
+      }
+    }
+
     // Mega-Macrophage Boss patrolling in front of the Egg
     if (track.boss) {
       if (track.boss.stunTimer > 0) {
@@ -750,8 +767,8 @@
         });
       }
 
-      const dx = s.x - track.egg.x, dy = s.y - track.egg.y;
-      if (!s.finished && dx * dx + dy * dy < (track.egg.r + s.r) * (track.egg.r + s.r)) {
+      // Final Finish Line: Emerging through the sunlit Outside World portal at track.finishX!
+      if (!s.finished && s.x >= track.finishX) {
         s.finished = true;
         s.finishTime = elapsed;
         if (!firstFinisher) firstFinisher = s;
@@ -971,13 +988,19 @@
 
   function drawRadar() {
     rctx.clearRect(0, 0, radar.width, radar.height);
-    // Center track line
+    // Center track line + Mid-Race Egg Checkpoint marker!
     rctx.strokeStyle = "rgba(94, 242, 255, 0.25)";
     rctx.lineWidth = 2;
     rctx.beginPath();
     rctx.moveTo(6, 11);
     rctx.lineTo(radar.width - 8, 11);
     rctx.stroke();
+
+    const eggMarkerX = 6 + (track.eggX / track.finishX) * (radar.width - 14);
+    rctx.fillStyle = "#ffd166";
+    rctx.beginPath();
+    rctx.arc(eggMarkerX, 11, 3.5, 0, Math.PI * 2);
+    rctx.fill();
 
     for (const s of swimmers) {
       const pct = Math.max(0, Math.min(1, s.x / track.length));
@@ -997,9 +1020,16 @@
       ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
     }
 
-    // Cached deep biological fluid gradient (zero per-frame gradient allocation!)
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, W, H);
+    // Phase 1 deep blue-teal fluid -> seamlessly transitions at track.eggX into warm rosy Phase 2 canal!
+    const splitX = track.eggX - rCamX;
+    if (splitX > 0) {
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, Math.min(W, splitX), H);
+    }
+    if (splitX < W) {
+      ctx.fillStyle = bgGradPhase2;
+      ctx.fillRect(Math.max(0, splitX), 0, W - Math.max(0, splitX), H);
+    }
 
     // Soft caustic light rays (4 lightweight translucent quads)
     ctx.fillStyle = "rgba(110, 240, 255, 0.035)";
@@ -1101,12 +1131,36 @@
       }
     }
 
-    // Finish Goal: High-Definition Glowing Egg (Ovum)
+    // Phase 2 Bouncy Pink Canal Cushions
+    if (track.cushions) {
+      for (const cu of track.cushions) {
+        const cx = cu.x - rCamX;
+        if (cx < -65 || cx > W + 65) continue;
+        const sz = cu.r * 2.55;
+        ctx.drawImage(tex.cushion, cx - sz / 2, cu.y - sz / 2, sz, sz);
+      }
+    }
+
+    // Egg Transformation Checkpoint (Mid-Race: turns every swimmer into a crawling baby!)
     const ex = track.egg.x - rCamX;
     if (ex > -160 && ex < W + 200) {
       const pulse = 1 + Math.sin(elapsed * 3.5) * 0.04;
       const sz = 235 * pulse;
       ctx.drawImage(tex.egg, ex - sz / 2, track.egg.y - sz / 2, sz, sz);
+      ctx.font = "bold 12px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fff3b8";
+      ctx.fillText("🥚 BABY TRANSFORM CHECKPOINT", ex, 58);
+    }
+
+    // FINAL FINISH LINE: Sunlit Outside World Portal!
+    const fx = track.finishX - rCamX;
+    if (fx > -240 && fx < W + 260) {
+      ctx.drawImage(tex.portal, fx - 88, 0, 220, H);
+      ctx.font = "bold 15px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("☀️ OUTSIDE WORLD FINISH ☀️", fx + 20, 62);
     }
 
     // Sculpted Cellular Tissue Walls (Top & Bottom, seamless repeating cached strips)

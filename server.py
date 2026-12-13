@@ -530,9 +530,9 @@ async def handle_ws_message(client: Client, msg: dict):
         d = msg.get("d")
         if isinstance(d, list) and len(d) >= 4:
             vals = []
-            for v in d[:6]:
+            for v in d[:7]:
                 if isinstance(v, (int, float)) and math.isfinite(v):
-                    vals.append(max(-2000, min(25000, int(v))))
+                    vals.append(max(-2000, min(30000, int(v))))
                 else:
                     return
             client.state = vals

@@ -364,6 +364,95 @@ const BioTextures = (() => {
     return c;
   }
 
+  function buildStage2Pickup(kind) {
+    const S = 52, cx = S / 2, cy = S / 2;
+    const [c, ctx] = makeCanvas(S, S);
+    const isMilk = kind === "milk";
+    const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, 24);
+    g.addColorStop(0, isMilk ? "#ffffff" : "#ffe4f2");
+    g.addColorStop(0.5, isMilk ? "#7dd3fc" : "#f472b6");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = "14px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isMilk ? "🍼" : "🧸", cx, cy + 1);
+    return c;
+  }
+
+  function buildCushionSprite() {
+    const S = 110, cx = S / 2, cy = S / 2;
+    const [c, ctx] = makeCanvas(S, S);
+    const g = ctx.createRadialGradient(cx - 10, cy - 10, 6, cx, cy, 46);
+    g.addColorStop(0, "#ffe4ef");
+    g.addColorStop(0.55, "#f48fb1");
+    g.addColorStop(1, "#ad3a68");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 225, 240, 0.85)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.beginPath();
+    ctx.ellipse(cx - 12, cy - 14, 11, 5, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    return c;
+  }
+
+  function buildWorldPortalSprite() {
+    const W = 220, H = 540, cx = 135, cy = H / 2;
+    const [c, ctx] = makeCanvas(W, H);
+    // Warm golden sunlit sky emerging into the outside world!
+    const sky = ctx.createLinearGradient(20, 0, W, 0);
+    sky.addColorStop(0, "rgba(255, 235, 180, 0)");
+    sky.addColorStop(0.38, "rgba(255, 244, 200, 0.88)");
+    sky.addColorStop(0.7, "#7dd3fc");
+    sky.addColorStop(1, "#38bdf8");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Bright golden sun + soft white clouds
+    const sun = ctx.createRadialGradient(cx + 35, 120, 8, cx + 35, 120, 68);
+    sun.addColorStop(0, "#ffffff");
+    sun.addColorStop(0.4, "#fde047");
+    sun.addColorStop(1, "rgba(253, 224, 71, 0)");
+    ctx.fillStyle = sun;
+    ctx.beginPath();
+    ctx.arc(cx + 35, 120, 68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fluffy clouds
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    [[145, 230, 22], [170, 226, 26], [192, 232, 20], [130, 380, 20], [156, 376, 24], [180, 382, 18]].forEach(([x, y, r]) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Green grass meadow strip at bottom right
+    ctx.fillStyle = "#4ade80";
+    ctx.beginPath();
+    ctx.ellipse(175, H - 35, 105, 58, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp vertical glowing threshold line
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(88, 36);
+    ctx.lineTo(88, H - 36);
+    ctx.stroke();
+    return c;
+  }
+
   function buildRingSprite() {
     const W = 56, H = 84, cx = W / 2, cy = H / 2;
     const [c, ctx] = makeCanvas(W, H);
@@ -421,6 +510,10 @@ const BioTextures = (() => {
     cache.dizzy = buildPowerupSprite("dizzy");
     cache.boss = buildBossSprite(false);
     cache.bossStun = buildBossSprite(true);
+    cache.milk = buildStage2Pickup("milk");
+    cache.teddy = buildStage2Pickup("teddy");
+    cache.cushion = buildCushionSprite();
+    cache.portal = buildWorldPortalSprite();
     cache.ring = buildRingSprite();
     cache.glowCyan = buildSwimmerGlow("rgba(94, 242, 255, 0.42)");
     cache.glowTurbo = buildSwimmerGlow("rgba(255, 79, 216, 0.58)");
