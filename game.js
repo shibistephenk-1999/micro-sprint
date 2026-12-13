@@ -1,0 +1,762 @@
+(() => {
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const radar = document.getElementById("radar");
+  const rctx = radar.getContext("2d");
+
+  const W = 960, H = 540;
+  // Crisp HiDPI / Retina Canvas scaling without extra draw overhead
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const tex = BioTextures.init();
+  const fluidPattern = ctx.createPattern(tex.fluid, "repeat");
+
+  const COLORS = ["#5ef2ff", "#ffd166", "#ff6b9d", "#38ef7d", "#ff9f43", "#b980ff"];
+  let myColor = COLORS[0];
+
+  const ui = {
+    rank: document.getElementById("hud-rank"),
+    time: document.getElementById("hud-time"),
+    net: document.getElementById("hud-net"),
+    stamina: document.getElementById("stamina-p1"),
+    countdown: document.getElementById("countdown-banner"),
+    start: document.getElementById("overlay-start"),
+    lobby: document.getElementById("overlay-lobby"),
+    end: document.getElementById("overlay-end"),
+    name: document.getElementById("input-name"),
+    swatches: document.getElementById("color-swatches"),
+    menuNet: document.getElementById("menu-net-status"),
+    menuErr: document.getElementById("menu-error"),
+    customSrvRow: document.getElementById("custom-srv-row"),
+    inputSrv: document.getElementById("input-server"),
+    inputCode: document.getElementById("input-code"),
+    inputPass: document.getElementById("input-pass"),
+    btnCreate: document.getElementById("btn-create"),
+    btnQuick: document.getElementById("btn-quick"),
+    btnJoin: document.getElementById("btn-join"),
+    lobbyTag: document.getElementById("lobby-type-tag"),
+    lobbyCode: document.getElementById("lobby-code"),
+    lobbyRoster: document.getElementById("lobby-roster"),
+    hostControls: document.getElementById("host-controls"),
+    chkAiFill: document.getElementById("chk-aifill"),
+    selLength: document.getElementById("sel-length"),
+    btnLobbyStart: document.getElementById("btn-lobby-start"),
+    waitHost: document.getElementById("wait-host-msg"),
+    btnCopy: document.getElementById("btn-copy-link"),
+    endTitle: document.getElementById("end-title"),
+    endStats: document.getElementById("end-stats"),
+    endBoard: document.getElementById("end-leaderboard"),
+    mute: document.getElementById("btn-mute")
+  };
+
+  // Build color picker swatches
+  COLORS.forEach((col, idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "swatch" + (idx === 0 ? " active" : "");
+    b.style.background = col;
+    b.style.color = col;
+    b.onclick = () => {
+      myColor = col;
+      ui.swatches.querySelectorAll(".swatch").forEach((s) => s.classList.remove("active"));
+      b.classList.add("active");
+      syncProfile();
+    };
+    ui.swatches.appendChild(b);
+  });
+
+  const keys = new Set();
+  let isMultiplayer = false;
+  let currentRoom = null;
+  let state = "menu"; // menu | lobby | countdown | playing | ended
+  let track = generateTrack(4242, 9600, H);
+  let swimmers = [];
+  let remoteMap = {};
+  let player = null;
+  let particles = [];
+  let callouts = [];
+  let camX = 0;
+  let elapsed = 0;
+  let countdownLeft = 0;
+  let lastBeepInt = 4;
+  let shakeMag = 0;
+  let lastTs = 0;
+  let boostSoundCooldown = 0;
+  let pendingRoomFromUrl = new URLSearchParams(location.search).get("room");
+  let serverResults = [];
+
+  function playerName() {
+    return (ui.name.value || "Speedy").trim().slice(0, 16) || "Speedy";
+  }
+
+  function syncProfile() {
+    MicroNet.send({ t: "profile", name: playerName(), color: myColor });
+  }
+  ui.name.addEventListener("change", syncProfile);
+
+  function showError(msg) {
+    ui.menuErr.textContent = msg;
+    ui.menuErr.classList.remove("hidden");
+    setTimeout(() => ui.menuErr.classList.add("hidden"), 4500);
+  }
+
+  function burst(x, y, color, count = 20) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 55 + Math.random() * 230;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.55 + Math.random() * 0.5,
+        r: 2 + Math.random() * 3,
+        color
+      });
+    }
+  }
+
+  function addCallout(x, y, text, color) {
+    callouts.push({ x, y, text, color, life: 0.9 });
+  }
+
+  const eventsApi = {
+    get isMultiplayer() { return isMultiplayer; },
+    burst,
+    callout: addCallout,
+    shake: (mag) => { shakeMag = Math.max(shakeMag, mag); }
+  };
+
+  function startMatch({ multiplayer, seed, trackLength, aiFill, roster }) {
+    isMultiplayer = multiplayer;
+    track = generateTrack(seed, trackLength, H);
+    swimmers = [];
+    remoteMap = {};
+    particles = [];
+    callouts = [];
+    serverResults = [];
+    camX = 0;
+    elapsed = 0;
+    shakeMag = 0;
+    countdownLeft = 3.0;
+    lastBeepInt = 4;
+
+    const myId = MicroNet.getId() || "local";
+    const humanList = multiplayer
+      ? roster
+      : [{ id: "local", name: playerName(), color: myColor }];
+
+    const aiNeeded = multiplayer ? (aiFill ? Math.max(0, 10 - humanList.length) : 0) : 10;
+    const totalRacers = humanList.length + aiNeeded;
+    const rand = mulberry32(seed + 77);
+
+    // Spawn humans evenly across lanes
+    humanList.forEach((h, i) => {
+      const y = totalRacers > 1 ? 76 + (i * (H - 152)) / (totalRacers - 1) : H * 0.5;
+      const isMe = h.id === myId;
+      const sw = new Swimmer(h.id, 120, y, {
+        isPlayer: isMe,
+        isRemote: !isMe,
+        label: isMe ? `${h.name} (YOU)` : h.name,
+        color: h.color,
+        phase: rand()
+      });
+      swimmers.push(sw);
+      if (isMe) player = sw;
+      else remoteMap[h.id] = sw;
+    });
+
+    // Spawn deterministic AI agents
+    for (let i = 0; i < aiNeeded; i++) {
+      const slot = humanList.length + i;
+      const y = totalRacers > 1 ? 76 + (slot * (H - 152)) / (totalRacers - 1) : H * 0.5;
+      swimmers.push(new Swimmer("ai-" + i, 96 + rand() * 34, y, {
+        label: "A" + (i + 1),
+        aiVariance: rand(),
+        phase: rand()
+      }));
+    }
+
+    state = "countdown";
+    ui.start.classList.add("hidden");
+    ui.lobby.classList.add("hidden");
+    ui.end.classList.add("hidden");
+    ui.countdown.classList.remove("hidden");
+    ui.countdown.textContent = "3";
+    BioAudio.init();
+  }
+
+  function getPlayerInput() {
+    return {
+      x: (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0),
+      y: (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0),
+      boost: keys.has("Space") || keys.has("ShiftLeft") || keys.has("ShiftRight")
+    };
+  }
+
+  function renderLeaderboard(rows) {
+    ui.endBoard.innerHTML = "";
+    const myId = MicroNet.getId() || "local";
+    rows.slice(0, 6).forEach((r, i) => {
+      const div = document.createElement("div");
+      div.className = "lb-row" + (r.id === myId ? " me" : "");
+      const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
+      div.innerHTML = `<span><b style="color:${r.color || '#eaf8ff'}">${medal} ${r.name}</b></span><span>${r.time ? r.time.toFixed(2) + "s" : "Racing..."}</span>`;
+      ui.endBoard.appendChild(div);
+    });
+  }
+
+  function finishLocalRace(winnerSwimmer) {
+    state = "ended";
+    burst(track.egg.x, track.egg.y, "#ffd166", 55);
+    BioAudio.win();
+
+    const sorted = [...swimmers].sort((a, b) => b.x - a.x);
+    const rows = sorted.map((s) => ({
+      id: s.id,
+      name: s.label,
+      color: s.color,
+      time: s.finished ? s.finishTime : elapsed + Math.max(0.05, (track.egg.x - s.x) / 260)
+    }));
+    const myRank = sorted.indexOf(player) + 1;
+    ui.endTitle.textContent = winnerSwimmer.isPlayer
+      ? "You Reached the Egg First!"
+      : `${winnerSwimmer.label} Reached the Egg First!`;
+    ui.endStats.textContent = `Finished #${myRank} of ${swimmers.length} · Time: ${elapsed.toFixed(2)}s`;
+    renderLeaderboard(serverResults.length ? serverResults : rows);
+    ui.end.classList.remove("hidden");
+  }
+
+  function update(dt) {
+    if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - 26 * dt);
+
+    // Countdown before launch
+    if (state === "countdown") {
+      countdownLeft -= dt;
+      const ceilVal = Math.ceil(countdownLeft);
+      if (ceilVal < lastBeepInt && ceilVal >= 1) {
+        lastBeepInt = ceilVal;
+        ui.countdown.textContent = String(ceilVal);
+        BioAudio.beep(false);
+      }
+      if (countdownLeft <= 0) {
+        state = "playing";
+        ui.countdown.textContent = "GO!";
+        BioAudio.beep(true);
+        setTimeout(() => ui.countdown.classList.add("hidden"), 550);
+      }
+      return;
+    }
+
+    if (state !== "playing") return;
+    elapsed += dt;
+    if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
+
+    // Patrolling macrophages (deterministic from elapsed time so all clients match!)
+    for (const w of track.wbcs) {
+      w.y = w.baseY + Math.sin(elapsed * w.spd + w.ph) * w.amp;
+    }
+
+    let firstFinisher = null;
+    for (const s of swimmers) {
+      const inp = s.isPlayer ? getPlayerInput() : null;
+      if (s.isPlayer && inp.boost && s.stamina > 12 && boostSoundCooldown <= 0) {
+        BioAudio.boost();
+        boostSoundCooldown = 0.22;
+      }
+      s.update(dt, inp, track, swimmers, H, eventsApi);
+
+      // Subtle wake bubbles when boosting
+      if ((s.boosting || s.turboTimer > 0) && Math.random() < 0.35) {
+        particles.push({
+          x: s.x - 16,
+          y: s.y + (Math.random() - 0.5) * 10,
+          vx: -40 - Math.random() * 40,
+          vy: (Math.random() - 0.5) * 25,
+          life: 0.38,
+          r: 1.5 + Math.random() * 2,
+          color: s.turboTimer > 0 ? "#ff85eb" : "#8cf6ff"
+        });
+      }
+
+      const dx = s.x - track.egg.x, dy = s.y - track.egg.y;
+      if (!s.finished && dx * dx + dy * dy < (track.egg.r + s.r) * (track.egg.r + s.r)) {
+        s.finished = true;
+        s.finishTime = elapsed;
+        if (!firstFinisher) firstFinisher = s;
+        if (s.isPlayer && isMultiplayer) {
+          MicroNet.send({ t: "done", time: elapsed });
+        }
+      }
+    }
+
+    // Send 20Hz compact state packet to global server
+    if (isMultiplayer && player) {
+      MicroNet.sendState(dt, player);
+    }
+
+    // Dynamic look-ahead camera
+    const lookAhead = Math.min(85, Math.max(0, (player.vx - 220) * 0.25));
+    const desiredCam = Math.max(0, Math.min(track.length - W + 200, player.x - W * 0.30 + lookAhead));
+    camX += (desiredCam - camX) * Math.min(1, 7.5 * dt);
+
+    // Particles & callouts
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = callouts.length - 1; i >= 0; i--) {
+      const c = callouts[i];
+      c.y -= 28 * dt; c.life -= dt;
+      if (c.life <= 0) callouts.splice(i, 1);
+    }
+
+    // Live HUD
+    const sorted = [...swimmers].sort((a, b) => b.x - a.x);
+    const rank = sorted.indexOf(player) + 1;
+    ui.rank.textContent = `Rank: ${rank} / ${swimmers.length}`;
+    ui.time.textContent = `${elapsed.toFixed(1)}s`;
+    ui.stamina.style.width = `${player.stamina.toFixed(0)}%`;
+
+    if (firstFinisher && (!isMultiplayer || firstFinisher.isPlayer)) {
+      finishLocalRace(firstFinisher);
+    }
+  }
+
+  function drawRadar() {
+    rctx.clearRect(0, 0, radar.width, radar.height);
+    // Center track line
+    rctx.strokeStyle = "rgba(94, 242, 255, 0.25)";
+    rctx.lineWidth = 2;
+    rctx.beginPath();
+    rctx.moveTo(6, 11);
+    rctx.lineTo(radar.width - 8, 11);
+    rctx.stroke();
+
+    for (const s of swimmers) {
+      const pct = Math.max(0, Math.min(1, s.x / track.length));
+      const rx = 6 + pct * (radar.width - 14);
+      const ry = 4 + (s.y / H) * 14;
+      rctx.fillStyle = s.isPlayer ? "#ffffff" : s.isRemote ? s.color : "rgba(170,220,240,0.45)";
+      rctx.beginPath();
+      rctx.arc(rx, ry, s.isPlayer ? 4 : s.isRemote ? 3.2 : 2, 0, Math.PI * 2);
+      rctx.fill();
+    }
+  }
+
+  function draw() {
+    ctx.save();
+    if (shakeMag > 0.2) {
+      ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
+    }
+
+    // Deep biological fluid gradient
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#100c20");
+    grad.addColorStop(0.22, "#072033");
+    grad.addColorStop(0.5, "#0a334c");
+    grad.addColorStop(0.78, "#072033");
+    grad.addColorStop(1, "#100c20");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Repeating cached microscopic fluid grain (parallax 0.35)
+    ctx.save();
+    const ox = -((camX * 0.35) % 256);
+    ctx.translate(ox, 0);
+    ctx.fillStyle = fluidPattern;
+    ctx.fillRect(-256, 0, W + 512, H);
+    ctx.restore();
+
+    // Soft caustic light rays drifting across fluid
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const rx = ((i * 310 - camX * 0.22 + elapsed * 14) % (W + 300)) - 120;
+      const rg = ctx.createLinearGradient(rx, 0, rx + 90, H);
+      rg.addColorStop(0, "rgba(110, 240, 255, 0.05)");
+      rg.addColorStop(0.5, "rgba(110, 240, 255, 0.02)");
+      rg.addColorStop(1, "rgba(110, 240, 255, 0)");
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx + 85, 0);
+      ctx.lineTo(rx + 185, H);
+      ctx.lineTo(rx + 80, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Parallax micro-vesicle bokeh
+    for (const b of track.bokeh) {
+      const bx = b.x - camX * b.depth;
+      if (bx < -30 || bx > W + 30) continue;
+      ctx.fillStyle = `rgba(145, 238, 255, ${b.alpha})`;
+      ctx.beginPath();
+      ctx.arc(bx, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Jet-stream current tunnels
+    for (const cur of track.currents) {
+      const cx = cur.x - camX;
+      if (cx + cur.w < -40 || cx > W + 40) continue;
+      const top = cur.y - cur.h / 2;
+      const cg = ctx.createLinearGradient(cx, top, cx + cur.w, top);
+      cg.addColorStop(0, "rgba(94, 242, 255, 0)");
+      cg.addColorStop(0.2, "rgba(94, 242, 255, 0.14)");
+      cg.addColorStop(0.8, "rgba(94, 242, 255, 0.14)");
+      cg.addColorStop(1, "rgba(94, 242, 255, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.roundRect(cx, top, cur.w, cur.h, cur.h / 2);
+      ctx.fill();
+
+      // Animated flowing chevrons inside current
+      ctx.fillStyle = "rgba(155, 250, 255, 0.42)";
+      ctx.font = "bold 16px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const offset = (elapsed * 140) % 44;
+      for (let x = 22 + offset; x < cur.w - 22; x += 44) {
+        ctx.fillText("»", cx + x, cur.y);
+      }
+    }
+
+    // Organic Mucus Bio-Gel Pockets (pre-baked high-detail sprite)
+    for (const m of track.mucus) {
+      const mx = m.x - camX;
+      if (mx < -90 || mx > W + 90) continue;
+      const size = m.r * 2.4;
+      ctx.save();
+      ctx.translate(mx, m.y);
+      ctx.rotate(m.rot + Math.sin(elapsed * 1.4 + m.rot) * 0.08);
+      ctx.drawImage(tex.mucus, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+
+    // Holographic Slipstream Boost Rings
+    for (const r of track.rings) {
+      const rx = r.x - camX;
+      if (rx < -45 || rx > W + 45) continue;
+      const pulse = 1 + Math.sin(elapsed * 6 + r.x * 0.01) * 0.08;
+      ctx.save();
+      ctx.translate(rx, r.y);
+      ctx.strokeStyle = "rgba(94, 242, 255, 0.9)";
+      ctx.lineWidth = 3.2;
+      ctx.shadowColor = "#5ef2ff";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r.r * 0.42 * pulse, r.r * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(210, 252, 255, 0.9)";
+      ctx.font = "bold 15px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("»", 0, 0);
+      ctx.restore();
+    }
+
+    // Power-up Orbs (ATP, Shield, Turbo)
+    for (const o of track.orbs) {
+      if (o.taken) continue;
+      const ox = o.x - camX;
+      if (ox < -30 || ox > W + 30) continue;
+      const bob = Math.sin(elapsed * 4.5 + o.x * 0.02) * 4;
+      const spr = tex[o.kind] || tex.atp;
+      ctx.drawImage(spr, ox - 20, o.y + bob - 20, 40, 40);
+    }
+
+    // Patrolling Macrophage White Blood Cells (pre-baked organic textured sprite)
+    for (const w of track.wbcs) {
+      const wx = w.x - camX;
+      if (wx < -65 || wx > W + 65) continue;
+      const size = w.r * 2.9;
+      ctx.save();
+      ctx.translate(wx, w.y);
+      ctx.rotate(elapsed * 0.7 + w.ph);
+      ctx.drawImage(tex.wbc, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+
+    // Finish Goal: High-Definition Glowing Egg (Ovum)
+    const ex = track.egg.x - camX;
+    if (ex > -160 && ex < W + 200) {
+      const pulse = 1 + Math.sin(elapsed * 3.5) * 0.04;
+      const sz = 235 * pulse;
+      ctx.save();
+      ctx.translate(ex, track.egg.y);
+      ctx.rotate(elapsed * 0.18);
+      ctx.drawImage(tex.egg, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    }
+
+    // Sculpted Cellular Tissue Walls (Top & Bottom, seamless repeating cached strips)
+    const wallShift = -((camX) % 512);
+    for (let wx = wallShift - 512; wx < W + 512; wx += 512) {
+      ctx.drawImage(tex.wallTop, wx, 0);
+      ctx.drawImage(tex.wallBottom, wx, H - 64);
+    }
+
+    // Swimmers (AI first, remote friends, then local player on top)
+    for (const s of swimmers) if (!s.isPlayer && !s.isRemote) s.draw(ctx, camX);
+    for (const s of swimmers) if (s.isRemote) s.draw(ctx, camX);
+    if (player) player.draw(ctx, camX);
+
+    // Particles
+    for (const pt of particles) {
+      ctx.fillStyle = pt.color;
+      ctx.globalAlpha = Math.max(0, pt.life);
+      ctx.beginPath();
+      ctx.arc(pt.x - camX, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating power-up / draft callouts
+    ctx.font = "bold 13px system-ui";
+    ctx.textAlign = "center";
+    for (const c of callouts) {
+      ctx.globalAlpha = Math.max(0, c.life);
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.text, c.x - camX, c.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // Speed lines along screen edges when boosting / turbo
+    if (player && (player.turboTimer > 0 || player.boostTimer > 0)) {
+      ctx.strokeStyle = player.turboTimer > 0 ? "rgba(255, 79, 216, 0.28)" : "rgba(94, 242, 255, 0.22)";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 10; i++) {
+        const ly = 55 + ((i * 47 + Math.floor(elapsed * 90)) % (H - 110));
+        const lx = W - ((elapsed * 900 + i * 190) % (W + 140));
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx + 65, ly);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    drawRadar();
+  }
+
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- Multiplayer WebSocket Event Handlers ----
+  function setMpButtonsEnabled(ok) {
+    ui.btnCreate.disabled = !ok;
+    ui.btnQuick.disabled = !ok;
+    ui.btnJoin.disabled = !ok;
+  }
+
+  MicroNet.on("status", ({ state: st }) => {
+    if (st === "connected") {
+      ui.net.textContent = "Online";
+      ui.net.className = "pill net-pill online";
+      ui.menuNet.textContent = "● Connected to Global Multiplayer Server";
+      ui.menuNet.className = "mp-badge";
+      setMpButtonsEnabled(true);
+    } else if (st === "connecting") {
+      ui.net.textContent = "Connecting...";
+      ui.net.className = "pill net-pill offline";
+      ui.menuNet.textContent = "Connecting to multiplayer server...";
+      ui.menuNet.className = "mp-badge offline";
+      setMpButtonsEnabled(false);
+    } else {
+      ui.net.textContent = "Offline (Solo)";
+      ui.net.className = "pill net-pill offline";
+      ui.menuNet.textContent = "Server offline — run server.py or set Server URL (Solo ready!)";
+      ui.menuNet.className = "mp-badge offline";
+      setMpButtonsEnabled(false);
+    }
+  });
+
+  MicroNet.on("welcome", () => {
+    syncProfile();
+    if (pendingRoomFromUrl) {
+      const code = pendingRoomFromUrl.toUpperCase();
+      pendingRoomFromUrl = null;
+      ui.inputCode.value = code;
+      MicroNet.send({ t: "join", code, password: ui.inputPass.value.trim() });
+    }
+  });
+
+  MicroNet.on("ping", (ms) => {
+    if (MicroNet.isConnected()) {
+      ui.net.textContent = `Online · ${ms}ms`;
+    }
+  });
+
+  MicroNet.on("err", ({ msg, needPassword, code }) => {
+    if (needPassword && code) {
+      ui.inputCode.value = code;
+      ui.inputPass.focus();
+      showError(`Room ${code} requires a password — enter it above and click Join Room.`);
+    } else {
+      showError(msg);
+    }
+  });
+
+  MicroNet.on("room", (room) => {
+    currentRoom = room;
+    if (room.phase === "lobby") {
+      state = "lobby";
+      ui.start.classList.add("hidden");
+      ui.end.classList.add("hidden");
+      ui.lobby.classList.remove("hidden");
+    }
+    ui.lobbyTag.textContent = room.public
+      ? "PUBLIC GLOBAL LOBBY"
+      : room.hasPassword ? "🔒 PRIVATE PASSWORD ROOM" : "PRIVATE FRIENDS ROOM";
+    ui.lobbyCode.textContent = room.code;
+    ui.chkAiFill.checked = room.aiFill;
+    ui.selLength.value = String(room.trackLength);
+
+    const isHost = room.hostId === MicroNet.getId();
+    ui.hostControls.style.opacity = isHost ? "1" : "0.6";
+    ui.chkAiFill.disabled = !isHost;
+    ui.selLength.disabled = !isHost;
+    ui.btnLobbyStart.classList.toggle("hidden", !isHost);
+    ui.waitHost.classList.toggle("hidden", isHost);
+
+    ui.lobbyRoster.innerHTML = "";
+    room.players.forEach((p) => {
+      const el = document.createElement("div");
+      el.className = "roster-item";
+      el.innerHTML = `<span class="dot" style="background:${p.color}"></span><span>${p.name}</span>${p.isHost ? '<span class="host-crown">★ Host</span>' : ""}`;
+      ui.lobbyRoster.appendChild(el);
+    });
+  });
+
+  MicroNet.on("left", () => {
+    currentRoom = null;
+    state = "menu";
+    ui.lobby.classList.add("hidden");
+    ui.end.classList.add("hidden");
+    ui.start.classList.remove("hidden");
+  });
+
+  MicroNet.on("start", (msg) => {
+    startMatch({
+      multiplayer: true,
+      seed: msg.seed,
+      trackLength: msg.trackLength,
+      aiFill: msg.aiFill,
+      roster: msg.players
+    });
+  });
+
+  MicroNet.on("s", (msg) => {
+    if (!msg.p) return;
+    for (const [cid, arr] of Object.entries(msg.p)) {
+      const rem = remoteMap[cid];
+      if (rem) rem.applyNetSnapshot(arr);
+    }
+  });
+
+  MicroNet.on("fin", ({ results }) => {
+    serverResults = results || [];
+    if (state === "ended") renderLeaderboard(serverResults);
+  });
+
+  MicroNet.on("over", ({ results }) => {
+    serverResults = results || [];
+    if (state === "ended") renderLeaderboard(serverResults);
+  });
+
+  // ---- UI & Keyboard Bindings ----
+  window.addEventListener("keydown", (e) => {
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+    keys.add(e.code);
+    if (e.code === "KeyR") {
+      if (!isMultiplayer && (state === "playing" || state === "ended")) {
+        startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+      } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
+        MicroNet.send({ t: "lobby" });
+      }
+    }
+    if (e.code === "KeyM") {
+      BioAudio.muted = !BioAudio.muted;
+      ui.mute.textContent = BioAudio.muted ? "🔇 M" : "🔊 M";
+    }
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+
+  document.getElementById("btn-solo").onclick = () => {
+    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+  };
+  ui.btnCreate.onclick = () => {
+    syncProfile();
+    MicroNet.send({ t: "create", public: false, password: ui.inputPass.value.trim() });
+  };
+  ui.btnQuick.onclick = () => { syncProfile(); MicroNet.send({ t: "quick" }); };
+  ui.btnJoin.onclick = () => {
+    const code = ui.inputCode.value.trim().toUpperCase();
+    if (!code) return showError("Enter a room key first.");
+    syncProfile();
+    MicroNet.send({ t: "join", code, password: ui.inputPass.value.trim() });
+  };
+  document.getElementById("btn-custom-srv").onclick = () => ui.customSrvRow.classList.toggle("hidden");
+  document.getElementById("btn-connect-srv").onclick = () => MicroNet.connect(ui.inputSrv.value);
+
+  ui.chkAiFill.onchange = () => MicroNet.send({ t: "config", aiFill: ui.chkAiFill.checked });
+  ui.selLength.onchange = () => MicroNet.send({ t: "config", trackLength: Number(ui.selLength.value) });
+  ui.btnLobbyStart.onclick = () => MicroNet.send({ t: "start" });
+  document.getElementById("btn-lobby-leave").onclick = () => MicroNet.send({ t: "leave" });
+  ui.btnCopy.onclick = async () => {
+    if (!currentRoom) return;
+    const url = MicroNet.getInviteUrl(currentRoom.code);
+    try {
+      await navigator.clipboard.writeText(url);
+      ui.btnCopy.textContent = "✓ Copied Link!";
+      setTimeout(() => (ui.btnCopy.textContent = "📋 Copy Invite Link"), 1800);
+    } catch {
+      prompt("Share this global room link with friends:", url);
+    }
+  };
+
+  document.getElementById("btn-again").onclick = () => {
+    if (!isMultiplayer) {
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    } else if (currentRoom && currentRoom.hostId === MicroNet.getId()) {
+      MicroNet.send({ t: "lobby" });
+    } else {
+      ui.end.classList.add("hidden");
+      ui.lobby.classList.remove("hidden");
+    }
+  };
+  document.getElementById("btn-menu").onclick = () => {
+    if (isMultiplayer) MicroNet.send({ t: "leave" });
+    state = "menu";
+    ui.end.classList.add("hidden");
+    ui.lobby.classList.add("hidden");
+    ui.start.classList.remove("hidden");
+  };
+  document.getElementById("btn-restart").onclick = () => {
+    if (!isMultiplayer && state !== "menu") {
+      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    } else if (isMultiplayer && currentRoom && currentRoom.hostId === MicroNet.getId()) {
+      MicroNet.send({ t: "lobby" });
+    }
+  };
+  ui.mute.onclick = () => {
+    BioAudio.muted = !BioAudio.muted;
+    ui.mute.textContent = BioAudio.muted ? "🔇 M" : "🔊 M";
+  };
+
+  // Auto-connect to multiplayer server (falls back cleanly to Solo if offline)
+  MicroNet.connect();
+  requestAnimationFrame(loop);
+})();

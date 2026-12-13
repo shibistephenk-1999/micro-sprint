@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Micro Sprint — Global Multiplayer Bio-Racer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="hud">
+      <div class="hud-left">
+        <span class="title">MICRO SPRINT</span>
+        <span class="pill" id="hud-rank">Rank: 1 / 11</span>
+        <span class="pill" id="hud-time">0.0s</span>
+        <span class="pill net-pill offline" id="hud-net" title="Multiplayer server status">Offline</span>
+      </div>
+
+      <div class="radar-wrap" aria-label="Live race radar">
+        <canvas id="radar" width="260" height="22"></canvas>
+        <span class="egg-icon" title="Finish: Egg">🥚</span>
+      </div>
+
+      <div class="hud-right">
+        <div class="stamina-wrap" title="Tail Boost ATP">
+          <span class="stamina-lbl">ATP</span>
+          <div class="stamina-bar"><div id="stamina-p1"></div></div>
+        </div>
+        <button class="btn-sm" id="btn-restart" type="button" title="Restart / Back to Lobby (R)">↻ R</button>
+        <button class="btn-sm" id="btn-mute" type="button" title="Toggle Sound (M)">🔊 M</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="canvas" width="960" height="540"></canvas>
+
+      <!-- Big 3-2-1-GO Countdown Banner -->
+      <div class="countdown hidden" id="countdown-banner">3</div>
+
+      <!-- Main Menu Overlay -->
+      <div class="overlay" id="overlay-start">
+        <div class="card">
+          <h1>Micro Sprint</h1>
+          <p class="sub">High-definition 2D bio-arcade racer. Race friends anywhere in the world in real time or sprint solo against 10 smart AI agents.</p>
+
+          <div class="profile-row">
+            <input id="input-name" type="text" maxlength="16" placeholder="Your racer name..." value="Speedy" />
+            <div class="swatches" id="color-swatches" aria-label="Pick swimmer color"></div>
+          </div>
+
+          <div class="legend">
+            <span><b class="c-cyan">» Slipstream</b> Speed surge</span>
+            <span><b class="c-gold">+ ATP Orb</b> Refill boost</span>
+            <span><b class="c-green">S Shield</b> Blocks WBC & mucus</span>
+            <span><b class="c-pink">⚡ Turbo</b> Phase super-speed</span>
+          </div>
+
+          <div class="mode-section">
+            <div class="mp-box">
+              <div class="mp-header">
+                <span class="mp-badge" id="menu-net-status">Connecting to global server...</span>
+                <button class="link-btn" id="btn-custom-srv" type="button">Server URL</button>
+              </div>
+              <div class="custom-srv hidden" id="custom-srv-row">
+                <input id="input-server" type="text" placeholder="wss://your-site.onrender.com/ws" />
+                <button class="btn-sm" id="btn-connect-srv" type="button">Connect</button>
+              </div>
+
+              <div class="mp-actions">
+                <button class="btn-primary" id="btn-create" type="button">Create Friends Room<small>Get shareable global invite link</small></button>
+                <button class="btn-accent" id="btn-quick" type="button">Global Quick Match<small>Join an open public lobby</small></button>
+              </div>
+
+              <div class="join-row">
+                <input id="input-code" type="text" maxlength="6" placeholder="Room Key (e.g. A7K2)" />
+                <input id="input-pass" type="password" maxlength="24" placeholder="Room Password (optional)" />
+                <button class="btn-secondary" id="btn-join" type="button">Join Room</button>
+              </div>
+              <div class="error-msg hidden" id="menu-error"></div>
+            </div>
+
+            <button class="btn-solo" id="btn-solo" type="button">
+              Play Solo vs 10 AI Agents (Works Offline)
+              <small>WASD / Arrow Keys · Space or Shift for Tail Boost · Draft behind rivals!</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Multiplayer Room Lobby Overlay -->
+      <div class="overlay hidden" id="overlay-lobby">
+        <div class="card lobby-card">
+          <div class="lobby-top">
+            <div>
+              <span class="lobby-tag" id="lobby-type-tag">PRIVATE ROOM</span>
+              <h2>Room Code: <span class="room-code" id="lobby-code">----</span></h2>
+            </div>
+            <button class="btn-sm copy-btn" id="btn-copy-link" type="button">📋 Copy Invite Link</button>
+          </div>
+
+          <p class="sub small-sub">Share the invite link or room code with friends anywhere in the world.</p>
+
+          <div class="roster" id="lobby-roster"></div>
+
+          <div class="host-controls" id="host-controls">
+            <label class="toggle-lbl">
+              <input type="checkbox" id="chk-aifill" checked />
+              Fill remaining lanes with AI agents (up to 10 total)
+            </label>
+            <select id="sel-length" aria-label="Track length">
+              <option value="7200">Short Track (~25s)</option>
+              <option value="9600" selected>Standard Track (~35s)</option>
+              <option value="13600">Marathon Track (~50s)</option>
+            </select>
+          </div>
+
+          <div class="mode-row">
+            <button class="btn-primary" id="btn-lobby-start" type="button">Start Global Race</button>
+            <button class="btn-secondary" id="btn-lobby-leave" type="button">Leave Room</button>
+          </div>
+          <p class="wait-msg hidden" id="wait-host-msg">Waiting for the room host to start the race...</p>
+        </div>
+      </div>
+
+      <!-- Finish / Podium Overlay -->
+      <div class="overlay hidden" id="overlay-end">
+        <div class="card">
+          <h1 id="end-title">First to the Egg!</h1>
+          <p class="sub" id="end-stats"></p>
+          <div class="leaderboard" id="end-leaderboard"></div>
+          <div class="mode-row">
+            <button class="btn-primary" id="btn-again" type="button">Race Again</button>
+            <button class="btn-secondary" id="btn-menu" type="button">Main Menu</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="textures.js"></script>
+  <script src="entities.js"></script>
+  <script src="net.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

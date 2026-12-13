@@ -1,0 +1,465 @@
+// Deterministic Seeded PRNG (so every global player gets the exact same race track)
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Upgraded Web Audio Synthesizer (zero external files)
+const BioAudio = {
+  ctx: null,
+  muted: false,
+  init() {
+    if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+  },
+  tone(freq, dur, type = "sine", vol = 0.08, slide = 1) {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slide !== 1) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq * slide), now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur);
+  },
+  beep(high = false) { this.tone(high ? 880 : 440, high ? 0.25 : 0.14, "triangle", 0.09); },
+  boost() { this.tone(240, 0.14, "triangle", 0.06, 1.9); },
+  orb() { this.tone(620, 0.13, "sine", 0.08, 1.5); },
+  shield() { this.tone(480, 0.22, "sine", 0.08, 1.35); this.tone(720, 0.22, "triangle", 0.05, 1.2); },
+  turbo() { this.tone(360, 0.28, "sawtooth", 0.06, 2.4); },
+  ring() { this.tone(420, 0.22, "sine", 0.09, 2.1); },
+  hit() { this.tone(130, 0.22, "sawtooth", 0.1, 0.42); },
+  shieldBreak() { this.tone(520, 0.18, "triangle", 0.08, 0.5); },
+  win() {
+    [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.26, "triangle", 0.09), i * 85));
+  }
+};
+
+class Swimmer {
+  constructor(id, x, y, opts = {}) {
+    this.id = id;
+    this.isPlayer = Boolean(opts.isPlayer);
+    this.isRemote = Boolean(opts.isRemote);
+    this.label = opts.label || "AI";
+    this.color = opts.color || "rgba(195,238,255,0.72)";
+    this.x = x;
+    this.y = y;
+    this.vx = 180;
+    this.vy = 0;
+    this.r = this.isPlayer || this.isRemote ? 9 : 7;
+    this.baseSpeed = this.isPlayer ? 268 : 238 + (opts.aiVariance || 0) * 52;
+    this.stamina = 100;
+    this.boosting = false;
+    this.boostTimer = 0;
+    this.turboTimer = 0;
+    this.shieldTimer = 0;
+    this.drafting = false;
+    this.slowed = false;
+    this.phase = (opts.phase || 0) * Math.PI * 2;
+    this.aiTargetY = y;
+    this.aiRetarget = 0;
+    this.finished = false;
+    this.finishTime = 0;
+    this.trail = [];
+
+    // Smooth remote networking interpolation state
+    this.netTarget = { x, y, vx: 180, vy: 0, ts: performance.now() };
+  }
+
+  applyNetSnapshot(arr) {
+    // [x, y, vx, vy, boost, shield]
+    this.netTarget.x = arr[0];
+    this.netTarget.y = arr[1];
+    this.netTarget.vx = arr[2];
+    this.netTarget.vy = arr[3];
+    this.netTarget.ts = performance.now();
+    this.boosting = Boolean(arr[4]);
+    this.shieldTimer = arr[5] ? 1.0 : 0;
+  }
+
+  updateRemote(dt, H) {
+    // Dead-reckoning + smooth exponential blend so 200ms global ping stays silky smooth
+    const age = Math.min(0.25, (performance.now() - this.netTarget.ts) / 1000);
+    const predX = this.netTarget.x + this.netTarget.vx * age;
+    const predY = this.netTarget.y + this.netTarget.vy * age;
+    const blend = Math.min(1, 12 * dt);
+    this.x += (predX - this.x) * blend;
+    this.y += (predY - this.y) * blend;
+    this.vx += (this.netTarget.vx - this.vx) * blend;
+    this.vy += (this.netTarget.vy - this.vy) * blend;
+    this.y = Math.max(42, Math.min(H - 42, this.y));
+    this.phase += dt * (this.boosting ? 28 : 17);
+    this._recordTrail();
+  }
+
+  _recordTrail() {
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 10) this.trail.shift();
+  }
+
+  update(dt, input, track, swimmers, H, events) {
+    if (this.isRemote) {
+      this.updateRemote(dt, H);
+      return;
+    }
+
+    let ax = 0, ay = 0, wantBoost = false;
+    if (this.isPlayer) {
+      ax = input.x;
+      ay = input.y;
+      wantBoost = input.boost;
+    } else {
+      // Smart AI: avoids WBCs and mucus, chases rings, power-ups, and currents
+      this.aiRetarget -= dt;
+      if (this.aiRetarget <= 0) {
+        this.aiRetarget = 0.32 + Math.random() * 0.45;
+        this.aiTargetY = 76 + Math.random() * (H - 152);
+      }
+      let steerY = (this.aiTargetY - this.y) * 0.014;
+      for (const w of track.wbcs) {
+        const dx = w.x - this.x, dy = w.y - this.y;
+        if (dx > -24 && dx < 185 && Math.abs(dy) < w.r + 48) {
+          steerY += dy >= 0 ? -2.6 : 2.6;
+        }
+      }
+      for (const m of track.mucus) {
+        const dx = m.x - this.x, dy = m.y - this.y;
+        if (dx > -10 && dx < 140 && Math.abs(dy) < m.r + 24) {
+          steerY += dy >= 0 ? -1.3 : 1.3;
+        }
+      }
+      for (const r of track.rings) {
+        const dx = r.x - this.x, dy = r.y - this.y;
+        if (dx > 0 && dx < 190 && Math.abs(dy) < 105) steerY += Math.sign(dy) * 1.1;
+      }
+      for (const c of track.currents) {
+        if (this.x > c.x - 100 && this.x < c.x + c.w && Math.abs(this.y - c.y) < 100) {
+          steerY += (c.y - this.y) * 0.025;
+        }
+      }
+      ax = 1;
+      ay = Math.max(-1, Math.min(1, steerY));
+      wantBoost = this.stamina > 68 && Math.random() < 0.018;
+    }
+
+    // Stamina & timers
+    this.boosting = false;
+    if (wantBoost && this.stamina > 8) {
+      this.boosting = true;
+      this.stamina = Math.max(0, this.stamina - 42 * dt);
+    } else {
+      this.stamina = Math.min(100, this.stamina + 20 * dt);
+    }
+    if (this.boostTimer > 0) this.boostTimer -= dt;
+    if (this.turboTimer > 0) this.turboTimer -= dt;
+    if (this.shieldTimer > 0) this.shieldTimer -= dt;
+
+    // Drafting behind another racer (slipstream bonus!)
+    this.drafting = false;
+    for (const other of swimmers) {
+      if (other === this) continue;
+      const dx = other.x - this.x;
+      const dy = Math.abs(other.y - this.y);
+      if (dx > 18 && dx < 125 && dy < 24) {
+        this.drafting = true;
+        break;
+      }
+    }
+
+    // Jet-stream currents
+    let currentPushX = 0;
+    for (const cur of track.currents) {
+      if (this.x >= cur.x && this.x <= cur.x + cur.w && Math.abs(this.y - cur.y) < cur.h * 0.5) {
+        currentPushX = cur.strength;
+        break;
+      }
+    }
+
+    // Mucus check (shielded or turbo racers ignore slow!)
+    this.slowed = false;
+    if (this.shieldTimer <= 0 && this.turboTimer <= 0) {
+      for (const m of track.mucus) {
+        const dx = this.x - m.x, dy = this.y - m.y;
+        if (dx * dx + dy * dy < (m.r + this.r) * (m.r + this.r)) {
+          this.slowed = true;
+          break;
+        }
+      }
+    }
+
+    const mult =
+      (this.boosting ? 1.46 : 1) *
+      (this.boostTimer > 0 ? 1.52 : 1) *
+      (this.turboTimer > 0 ? 1.65 : 1) *
+      (this.drafting ? 1.12 : 1) *
+      (this.slowed ? 0.52 : 1);
+
+    const targetVx =
+      (this.isPlayer ? this.baseSpeed * (0.74 + Math.max(-0.32, ax) * 0.42) : this.baseSpeed) * mult + currentPushX;
+    const targetVy = ay * (this.isPlayer ? 285 : 220) * (this.slowed ? 0.62 : 1);
+
+    this.vx += (targetVx - this.vx) * Math.min(1, 6.8 * dt);
+    this.vy += (targetVy - this.vy) * Math.min(1, 8.0 * dt);
+
+    // Slipstream Boost Rings
+    for (const ring of track.rings) {
+      const dx = this.x - ring.x, dy = this.y - ring.y;
+      if (dx * dx + dy * dy < (ring.r + this.r) * (ring.r + this.r) && this.boostTimer <= 0.25) {
+        this.boostTimer = 0.9;
+        this.vx = Math.max(this.vx, 450);
+        if (this.isPlayer) {
+          BioAudio.ring();
+          events.callout(this.x, this.y - 20, "SLIPSTREAM!", "#5ef2ff");
+          events.burst(ring.x, ring.y, "#5ef2ff", 14);
+        }
+      }
+    }
+
+    // Power-ups (ATP, Shield, Turbo)
+    for (const orb of track.orbs) {
+      if (orb.taken) continue;
+      const dx = this.x - orb.x, dy = this.y - orb.y;
+      if (dx * dx + dy * dy < (orb.r + this.r + 5) * (orb.r + this.r + 5)) {
+        // In multiplayer, only local player takes their own visual pickup so track stays fair
+        if (this.isPlayer || !events.isMultiplayer) orb.taken = true;
+        if (orb.kind === "atp") {
+          this.stamina = Math.min(100, this.stamina + 45);
+          if (this.isPlayer) {
+            BioAudio.orb();
+            events.callout(this.x, this.y - 18, "+ATP", "#ffd166");
+          }
+        } else if (orb.kind === "shield") {
+          this.shieldTimer = 4.5;
+          if (this.isPlayer) {
+            BioAudio.shield();
+            events.callout(this.x, this.y - 18, "SHIELD!", "#38ef7d");
+          }
+        } else if (orb.kind === "turbo") {
+          this.turboTimer = 2.1;
+          this.stamina = Math.min(100, this.stamina + 30);
+          if (this.isPlayer) {
+            BioAudio.turbo();
+            events.callout(this.x, this.y - 18, "TURBO!", "#ff4fd8");
+            events.burst(orb.x, orb.y, "#ff4fd8", 16);
+          }
+        }
+      }
+    }
+
+    // Patrolling White Blood Cell collisions
+    for (const w of track.wbcs) {
+      const dx = this.x - w.x, dy = this.y - w.y;
+      const distSq = dx * dx + dy * dy;
+      const minD = this.r + w.r;
+      if (distSq < minD * minD && distSq > 0.01) {
+        if (this.turboTimer > 0) continue; // Turbo phases right through!
+        const d = Math.sqrt(distSq);
+        const nx = dx / d, ny = dy / d;
+        this.x = w.x + nx * (minD + 3);
+        this.y = w.y + ny * (minD + 3);
+        if (this.shieldTimer > 0) {
+          this.shieldTimer = 0;
+          this.vx = Math.max(this.vx, 220);
+          if (this.isPlayer) {
+            BioAudio.shieldBreak();
+            events.callout(this.x, this.y - 18, "BLOCKED!", "#38ef7d");
+            events.burst(this.x, this.y, "#38ef7d", 14);
+          }
+        } else {
+          this.vx = nx * 240 - 95;
+          this.vy = ny * 290;
+          if (this.isPlayer) {
+            BioAudio.hit();
+            events.shake(9);
+            events.burst(this.x, this.y, "#ff6b81", 12);
+          }
+        }
+      }
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Organic tissue channel bounds
+    const pad = 42;
+    if (this.y < pad) { this.y = pad; this.vy = Math.abs(this.vy) * 0.45; }
+    if (this.y > H - pad) { this.y = H - pad; this.vy = -Math.abs(this.vy) * 0.45; }
+
+    this.phase += dt * (this.boosting || this.boostTimer > 0 || this.turboTimer > 0 ? 30 : 17);
+    this._recordTrail();
+  }
+
+  draw(ctx, camX) {
+    const sx = this.x - camX;
+    if (sx < -80 || sx > 1060) return;
+    const angle = Math.atan2(this.vy, Math.max(45, this.vx));
+    const isHuman = this.isPlayer || this.isRemote;
+    const highEnergy = this.boosting || this.boostTimer > 0 || this.turboTimer > 0;
+
+    // Motion wake ribbon when boosting / turbo / drafting
+    if ((highEnergy || this.drafting) && this.trail.length > 2) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < this.trail.length; i++) {
+        const pt = this.trail[i];
+        if (i === 0) ctx.moveTo(pt.x - camX, pt.y);
+        else ctx.lineTo(pt.x - camX, pt.y);
+      }
+      ctx.strokeStyle = this.turboTimer > 0 ? "rgba(255,79,216,0.45)" : "rgba(94,242,255,0.32)";
+      ctx.lineWidth = highEnergy ? 6 : 3;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(sx, this.y);
+    ctx.rotate(angle);
+
+    // Tapered 12-segment bioluminescent flagellum tail
+    const segs = 12, len = isHuman ? 38 : 28;
+    for (let i = 1; i <= segs; i++) {
+      const t0 = (i - 1) / segs, t1 = i / segs;
+      const x0 = -this.r * 0.85 - t0 * len;
+      const y0 = i === 1 ? 0 : Math.sin(this.phase - (i - 1) * 0.65) * (2.5 + t0 * 7.5);
+      const x1 = -this.r * 0.85 - t1 * len;
+      const y1 = Math.sin(this.phase - i * 0.65) * (2.5 + t1 * 7.5);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.strokeStyle = this.turboTimer > 0 ? "#ff85eb" : this.color;
+      ctx.globalAlpha = (isHuman ? 0.92 : 0.6) * (1 - t1 * 0.68);
+      ctx.lineWidth = Math.max(0.8, (isHuman ? 3.4 : 2.1) * (1 - t1 * 0.72));
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Outer translucent membrane glow for humans
+    if (isHuman) {
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, this.r * 2.5);
+      glow.addColorStop(0, this.turboTimer > 0 ? "rgba(255,79,216,0.55)" : "rgba(94,242,255,0.38)");
+      glow.addColorStop(1, "rgba(94,242,255,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Midpiece glowing energy collar
+    ctx.fillStyle = highEnergy ? "#ffd166" : "rgba(255,255,255,0.65)";
+    ctx.beginPath();
+    ctx.ellipse(-this.r * 0.85, 0, this.r * 0.45, this.r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sculpted teardrop head
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, this.r * 1.32, this.r * 0.84, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bright internal nucleus + glossy specular highlight
+    ctx.fillStyle = "rgba(255,255,255,0.82)";
+    ctx.beginPath();
+    ctx.ellipse(this.r * 0.25, -this.r * 0.2, this.r * 0.46, this.r * 0.22, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Enzyme Shield bubble
+    if (this.shieldTimer > 0) {
+      ctx.strokeStyle = "rgba(56, 239, 125, 0.9)";
+      ctx.fillStyle = "rgba(56, 239, 125, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Nameplate for human players & remote friends
+    if (isHuman) {
+      ctx.rotate(-angle);
+      ctx.font = "bold 11px system-ui";
+      ctx.textAlign = "center";
+      const tw = ctx.measureText(this.label).width + 10;
+      ctx.fillStyle = "rgba(4, 18, 28, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(-tw / 2, -26, tw, 15, 5);
+      ctx.fill();
+      ctx.fillStyle = this.isPlayer ? "#ffffff" : this.color;
+      ctx.fillText(this.label, 0, -15);
+    }
+
+    ctx.restore();
+  }
+}
+
+function generateTrack(seed = 4242, length = 9600, H = 540) {
+  const rand = mulberry32(seed);
+  const mucus = [], wbcs = [], rings = [], orbs = [], currents = [], bokeh = [];
+
+  for (let x = 560; x < length - 460; x += 225) {
+    const roll = rand();
+    if (roll < 0.40) {
+      mucus.push({
+        x: x + rand() * 80,
+        y: 86 + rand() * (H - 172),
+        r: 34 + rand() * 24,
+        rot: rand() * Math.PI * 2
+      });
+    }
+    if (roll > 0.22 && roll < 0.82) {
+      const baseY = 96 + rand() * (H - 192);
+      wbcs.push({
+        x: x + 90 + rand() * 85,
+        y: baseY,
+        baseY,
+        r: 18 + rand() * 9,
+        amp: 32 + rand() * 58,
+        spd: 1.3 + rand() * 1.9,
+        ph: rand() * Math.PI * 2
+      });
+    }
+    if (rand() < 0.46) {
+      rings.push({ x: x + 38, y: 92 + rand() * (H - 184), r: 26 });
+    }
+    if (rand() < 0.62) {
+      const pRoll = rand();
+      const kind = pRoll < 0.66 ? "atp" : pRoll < 0.85 ? "shield" : "turbo";
+      orbs.push({ x: x + 145, y: 84 + rand() * (H - 168), r: 12, kind, taken: false });
+    }
+    if (rand() < 0.24) {
+      currents.push({
+        x: x,
+        y: 105 + rand() * (H - 210),
+        w: 260 + rand() * 200,
+        h: 64 + rand() * 22,
+        strength: 125 + rand() * 55
+      });
+    }
+  }
+
+  for (let i = 0; i < 120; i++) {
+    bokeh.push({
+      x: rand() * (length + 800),
+      y: 40 + rand() * (H - 80),
+      r: 2 + rand() * 14,
+      depth: 0.35 + rand() * 0.55,
+      alpha: 0.04 + rand() * 0.1
+    });
+  }
+
+  return { seed, length, egg: { x: length, y: H / 2, r: 66 }, mucus, wbcs, rings, orbs, currents, bokeh };
+}
