@@ -999,10 +999,6 @@
         spawnRocket(player, null, false);
       }
     }
-    if (e.code === "KeyF") {
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-      else document.exitFullscreen?.().catch(() => {});
-    }
     if (e.code === "KeyM") {
       BioAudio.muted = !BioAudio.muted;
       ui.mute.textContent = BioAudio.muted ? "🔇 M" : "🔊 M";
