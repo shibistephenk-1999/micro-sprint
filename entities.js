@@ -70,8 +70,8 @@ class Swimmer {
     this.vx = 180;
     this.vy = 0;
     this.r = this.isPlayer || this.isRemote ? 9 : 7;
-    // Balanced, tactical racing pace (easier to read, dodge, and use rockets!)
-    this.baseSpeed = this.isPlayer ? 226 : 204 + (opts.aiVariance || 0) * 44;
+    // Balanced player pace vs Brutal Apex AI rivals (nearly impossible without chaining boosts/rings/drafts!)
+    this.baseSpeed = this.isPlayer ? 226 : 254 + (opts.aiVariance || 0) * 26;
     this.stamina = 100;
     this.boosting = false;
     this.boostTimer = 0;
@@ -140,37 +140,89 @@ class Swimmer {
       ay = input.y;
       wantBoost = input.boost;
     } else {
-      // Smart AI: avoids WBCs and mucus, chases rings, power-ups, and currents
+      // APEX PRO AI: aggressive obstacle prediction, power-up hunting, drafting & smart boost bursts!
       this.aiRetarget -= dt;
       if (this.aiRetarget <= 0) {
-        this.aiRetarget = 0.32 + Math.random() * 0.45;
-        this.aiTargetY = 76 + Math.random() * (H - 152);
+        this.aiRetarget = 0.25 + Math.random() * 0.35;
+        this.aiTargetY = 80 + Math.random() * (H - 160);
       }
-      let steerY = (this.aiTargetY - this.y) * 0.014;
-      for (const w of track.wbcs) {
-        const dx = w.x - this.x, dy = w.y - this.y;
-        if (dx > -24 && dx < 185 && Math.abs(dy) < w.r + 48) {
-          steerY += dy >= 0 ? -2.6 : 2.6;
-        }
-      }
-      for (const m of track.mucus) {
-        const dx = m.x - this.x, dy = m.y - this.y;
-        if (dx > -10 && dx < 140 && Math.abs(dy) < m.r + 24) {
-          steerY += dy >= 0 ? -1.3 : 1.3;
-        }
-      }
+      let steerY = (this.aiTargetY - this.y) * 0.012;
+
+      // 1. Actively hunt Slipstream Rings (highest priority speed gain)
+      let bestBonusDist = 300;
+      let bonusTargetY = null;
       for (const r of track.rings) {
-        const dx = r.x - this.x, dy = r.y - this.y;
-        if (dx > 0 && dx < 190 && Math.abs(dy) < 105) steerY += Math.sign(dy) * 1.1;
-      }
-      for (const c of track.currents) {
-        if (this.x > c.x - 100 && this.x < c.x + c.w && Math.abs(this.y - c.y) < 100) {
-          steerY += (c.y - this.y) * 0.025;
+        const dx = r.x - this.x;
+        if (dx > -6 && dx < bestBonusDist && Math.abs(r.y - this.y) < 165) {
+          bestBonusDist = dx;
+          bonusTargetY = r.y;
         }
       }
+      // 2. Actively hunt Turbo, Rocket, Shield, and ATP orbs
+      for (const o of track.orbs) {
+        if (o.taken) continue;
+        const dx = o.x - this.x;
+        const want = o.kind === "turbo" || o.kind === "rocket" || o.kind === "shield" || this.stamina < 72;
+        if (want && dx > -4 && dx < bestBonusDist && Math.abs(o.y - this.y) < 145) {
+          bestBonusDist = dx;
+          bonusTargetY = o.y;
+        }
+      }
+      if (bonusTargetY !== null) {
+        steerY = Math.max(-1.6, Math.min(1.6, (bonusTargetY - this.y) * 0.045));
+      }
+
+      // 3. Ride Jet-Stream Current Tunnels
+      for (const c of track.currents) {
+        if (this.x > c.x - 130 && this.x < c.x + c.w - 20 && Math.abs(this.y - c.y) < 120) {
+          steerY += Math.max(-1.2, Math.min(1.2, (c.y - this.y) * 0.032));
+        }
+      }
+
+      // 4. Draft behind faster swimmers ahead
+      for (const other of swimmers) {
+        if (other === this || other.finished) continue;
+        const dx = other.x - this.x;
+        if (dx > 24 && dx < 145 && Math.abs(other.y - this.y) < 65) {
+          steerY += Math.max(-0.8, Math.min(0.8, (other.y - this.y) * 0.025));
+          break;
+        }
+      }
+
+      // 5. High-priority obstacle dodging (skip if Turbo/Shield active!)
+      if (this.turboTimer <= 0 && this.shieldTimer <= 0) {
+        for (const m of track.mucus) {
+          const dx = m.x - this.x, dy = m.y - this.y;
+          if (dx > -18 && dx < 195 && Math.abs(dy) < m.r + 36) {
+            const away = dy >= 0 ? -1 : 1;
+            steerY += away * (2.6 - dx / 195);
+          }
+        }
+      }
+      if (this.turboTimer <= 0) {
+        for (const w of track.wbcs) {
+          const dx = w.x - this.x, dy = w.y - this.y;
+          if (dx > -26 && dx < 245 && Math.abs(dy) < w.r + 62) {
+            const away = dy >= 0 ? -1 : 1;
+            steerY += away * (4.4 - dx / 130);
+          }
+        }
+      }
+
+      // 6. Final sprint straight into the Egg!
+      if (track.egg.x - this.x < 420) {
+        steerY = (track.egg.y - this.y) * 0.05;
+      }
+
       ax = 1;
       ay = Math.max(-1, Math.min(1, steerY));
-      wantBoost = this.stamina > 68 && Math.random() < 0.018;
+
+      // Smart aggressive boosting: burst when stamina > 26% on clear lanes or final stretch
+      if (!this.slowed && this.stunTimer <= 0) {
+        if (this.stamina > 58 || (this.boosting && this.stamina > 18) || (track.egg.x - this.x < 900 && this.stamina > 12)) {
+          wantBoost = true;
+        }
+      }
     }
 
     // Stamina & timers
@@ -229,11 +281,11 @@ class Swimmer {
 
     const targetVx =
       (this.isPlayer ? this.baseSpeed * (0.76 + ax * 0.42) : this.baseSpeed) * mult + currentPushX * 0.85;
-    const targetVy = ay * (this.isPlayer ? 295 : 200) * (this.slowed ? 0.65 : 1) * (this.stunTimer > 0 ? 0.65 : 1);
+    const targetVy = ay * (this.isPlayer ? 295 : 305) * (this.slowed ? 0.65 : 1) * (this.stunTimer > 0 ? 0.65 : 1);
 
     // Frame-rate independent exponential smoothing (silky fluid at both 60 & 120 FPS!)
-    const accelX = this.isPlayer ? 12.0 : 6.5;
-    const accelY = this.isPlayer ? 15.0 : 7.5;
+    const accelX = this.isPlayer ? 12.0 : 10.5;
+    const accelY = this.isPlayer ? 15.0 : 14.5;
     const fx = 1 - Math.exp(-accelX * dt);
     const fy = 1 - Math.exp(-accelY * dt);
     this.vx += (targetVx - this.vx) * fx;
@@ -286,8 +338,8 @@ class Swimmer {
             BioAudio.orb();
             events.callout(this.x, this.y - 20, "🚀 ROCKET! [R]", "#ff7b54");
             events.burst(orb.x, orb.y, "#ff5e3a", 14);
-          } else if (!events.isMultiplayer && Math.random() < 0.35) {
-            // AI occasionally fires a rocket in solo mode to keep races exciting!
+          } else if (!events.isMultiplayer && Math.random() < 0.88) {
+            // Ruthless Apex AI immediately locks & fires rockets at whoever is ahead!
             events.spawnRocket(this, null);
           }
         }
