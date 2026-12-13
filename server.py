@@ -38,7 +38,6 @@ ALLOWED_FILES = {
     "/entities.js": "entities.js",
     "/net.js": "net.js",
     "/game.js": "game.js",
-    "/assets/meme1.jpg": "assets/meme1.jpg",
     "/assets/meme2.jpg": "assets/meme2.jpg",
 }
 

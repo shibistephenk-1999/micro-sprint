@@ -46,11 +46,10 @@
 
   const tex = BioTextures.init();
 
-  // Preload custom meme background images (served to all global players!)
+  // Preload custom meme background image (served to all global players!)
   let showMemes = true;
-  const memeImgs = [new Image(), new Image()];
-  memeImgs[0].src = "assets/meme1.jpg";
-  memeImgs[1].src = "assets/meme2.jpg";
+  const memeImg = new Image();
+  memeImg.src = "assets/meme2.jpg";
 
   const COLORS = ["#5ef2ff", "#ffd166", "#ff6b9d", "#38ef7d", "#ff9f43", "#b980ff"];
   const HATS = [
@@ -1050,28 +1049,18 @@
       ctx.fillRect(Math.max(0, splitX), 0, W - Math.max(0, splitX), H);
     }
 
-    // Parallax Tiled Custom Meme Backgrounds (Phase 1 = meme1, Phase 2 = meme2; visible to all players!)
-    if (showMemes) {
+    // Parallax Tiled Custom Meme Background (visible to all global players!)
+    if (showMemes && memeImg.complete && memeImg.naturalWidth) {
       const mH = H - 104;
-      const drawMemeStrip = (img, startX, endX) => {
-        if (!img.complete || !img.naturalWidth || endX <= startX) return;
-        const mW = Math.round(mH * (img.naturalWidth / img.naturalHeight));
-        const gap = 36;
-        const step = mW + gap;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(startX, 52, endX - startX, mH);
-        ctx.clip();
-        ctx.globalAlpha = 0.28;
-        const shift = -((rCamX * 0.42) % step);
-        for (let mx = shift - step; mx < W + step; mx += step) {
-          if (mx + mW < startX || mx > endX) continue;
-          ctx.drawImage(img, mx, 52, mW, mH);
-        }
-        ctx.restore();
-      };
-      if (splitX > 0) drawMemeStrip(memeImgs[0], 0, Math.min(W, splitX));
-      if (splitX < W) drawMemeStrip(memeImgs[1], Math.max(0, splitX), W);
+      const mW = Math.round(mH * (memeImg.naturalWidth / memeImg.naturalHeight));
+      const step = mW + 36;
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      const shift = -((rCamX * 0.42) % step);
+      for (let mx = shift - step; mx < W + step; mx += step) {
+        ctx.drawImage(memeImg, mx, 52, mW, mH);
+      }
+      ctx.restore();
     }
 
     // Soft caustic light rays (4 lightweight translucent quads)
