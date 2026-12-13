@@ -432,11 +432,12 @@
     onEnterHospital: (sw) => {
       if (sw.isPlayer) {
         if (typeof Hospital3D !== "undefined") Hospital3D.setActive(true);
-        BioAudio.babyMorph();
-        setTimeout(() => BioAudio.babyCry(true), 240);
-        babyCryCooldown = 3.2;
-        shakeMag = Math.max(shakeMag, 9);
-        showHospitalBanner("🏥 BORN IN ST. SPRINT HOSPITAL! ESCAPE TO THE EXIT! 😭🚨", 4000);
+        // Dramatic delivery scream as baby bursts into the Maternity Room, then non-stop crying!
+        BioAudio.birthScream();
+        setTimeout(() => BioAudio.babyCry(true), 680);
+        babyCryCooldown = 1.65;
+        shakeMag = Math.max(shakeMag, 11);
+        showHospitalBanner("🗣️ AAAAAHHH!! BORN IN MATERNITY WARD! ESCAPE THE HOSPITAL! 😭🚨", 4200);
       }
     },
     onEnterRoad: (sw) => {
@@ -499,7 +500,7 @@
     physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
-    babyCryCooldown = startStage === "hospital" ? 0.9 : 3.2;
+    babyCryCooldown = startStage === "hospital" ? 0.65 : 1.65;
     countdownTotal = 10.0;
     countdownLeft = countdownTotal;
     lastBeepInt = 11;
@@ -823,6 +824,12 @@
         ui.boostHud.classList.remove("hidden");
         if (isTouchDevice) ui.touchHud.classList.remove("hidden");
         BioAudio.beep(true);
+        // If starting directly in 3D Hospital Escape, trigger the delivery scream right on GO!
+        if (player && player.inHospital && !player.onRoad) {
+          BioAudio.birthScream();
+          babyCryCooldown = 1.05;
+          showHospitalBanner("🗣️ AAAAAHHH!! IT'S A RUNNER! ESCAPE THE HOSPITAL! 😭🚨", 3800);
+        }
         goHideTimer = setTimeout(() => {
           if (state === "playing") ui.countdown.classList.add("hidden");
         }, 480);
@@ -835,12 +842,12 @@
     elapsed += dt;
     if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
 
-    // Periodic hilarious "WAAAAH!" baby crying while escaping through the 3D Hospital!
+    // CONTINUOUS non-stop hilarious "WAAAAH!" baby crying throughout the entire 3D Hospital Escape!
     if (state === "playing" && player && player.inHospital && !player.onRoad && !player.finished) {
       babyCryCooldown -= dt;
       if (babyCryCooldown <= 0) {
         BioAudio.babyCry(false);
-        babyCryCooldown = 3.4 + Math.random() * 1.6;
+        babyCryCooldown = 1.05 + Math.random() * 0.25;
       }
     }
 

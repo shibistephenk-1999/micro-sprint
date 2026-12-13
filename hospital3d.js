@@ -476,8 +476,15 @@ const Hospital3D = (() => {
     label.position.set(0, 2.55, 0);
     root.add(label);
 
+    // Floating crying comic badge shown continuously while escaping the 3D hospital!
+    const cryBadge = makeNameSprite("😭 WAAAH!!", "#38bdf8");
+    cryBadge.position.set(0, 1.48, 0);
+    cryBadge.scale.set(1.75, 0.44, 1);
+    cryBadge.visible = false;
+    root.add(cryBadge);
+
     worldGroup.add(root);
-    return { root, bodyGrp, kidBikeGrp, head, armL, armR, legL, legR, kLegL, kLegR, wheelF, wheelR, shield, label };
+    return { root, bodyGrp, kidBikeGrp, head, armL, armR, legL, legR, kLegL, kLegR, wheelF, wheelR, shield, label, cryBadge };
   }
 
   function buildDoctorMesh(isNurse, isBoss = false) {
@@ -580,6 +587,45 @@ const Hospital3D = (() => {
     ceil.rotation.x = Math.PI / 2;
     ceil.position.set(0, CEIL_Y, -hospLen / 2 + 4);
     worldGroup.add(ceil);
+
+    // 1b. MATERNITY DELIVERY ROOM START SCENE (z = +2.4, right where your baby bursts out!)
+    const delivGrp = new THREE.Group();
+    delivGrp.position.set(0, 0, 2.4);
+    // Steel delivery bed + crisp mattress + privacy maternity blanket
+    const bedBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 4.4), mats.chrome);
+    bedBase.position.y = 0.45;
+    const bedMat = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 4.2), mats.diaper);
+    bedMat.position.y = 1.05;
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.95, 0.52, 2.6), mats.scrubs);
+    blanket.position.set(0, 1.38, -0.55);
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 0.85), mats.diaper);
+    pillow.position.set(0, 1.38, 1.45);
+    // Cartoon Mom head & hair resting on the delivery bed pillow
+    const momHead = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), mats.skin);
+    momHead.position.set(0, 1.82, 1.38);
+    const momHair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.49, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
+      new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.8 })
+    );
+    momHair.position.set(0, 1.88, 1.46);
+    const momBubble = makeNameSprite("🗣️ AAAAAHHH!!", "#f43f5e");
+    momBubble.position.set(0, 2.95, 1.2);
+    momBubble.scale.set(2.9, 0.72, 1);
+    // Delivery Room Doctor standing right beside the bed yelling to catch the runaway baby!
+    const docStand = new THREE.Group();
+    docStand.position.set(2.8, 0, -1.2);
+    const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.4, 0.55), mats.coat); dTorso.position.y = 1.45;
+    const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), mats.skin); dHead.position.y = 2.48;
+    const dBubble = makeNameSprite("👨‍⚕️ CATCH IT!!", "#f59e0b");
+    dBubble.position.set(0, 3.35, 0); dBubble.scale.set(2.4, 0.6, 1);
+    docStand.add(dTorso, dHead, dBubble);
+    // Overhead round hospital delivery room lamp
+    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.1, 8), mats.chrome);
+    lampStem.position.set(0, CEIL_Y - 1.05, 0);
+    const lampHead = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.28, 14), mats.lightStrip);
+    lampHead.position.set(0, CEIL_Y - 2.1, 0);
+    delivGrp.add(bedBase, bedMat, blanket, pillow, momHead, momHair, momBubble, docStand, lampStem, lampHead);
+    worldGroup.add(delivGrp);
 
     // 2. Repeating Fluorescent Ceiling Lights, Ward Doors, Red Crosses, ECG Monitors & EXIT Signs
     const lightGeo = new THREE.BoxGeometry(4.4, 0.12, 1.4);
@@ -940,6 +986,13 @@ const Hospital3D = (() => {
         bm.legL.position.z = 0.44 - crawl * 0.24;
         bm.legR.position.z = 0.44 + crawl * 0.24;
         bm.head.rotation.z = crawl * 0.1;
+      }
+      const isCryingInHosp = !isKid && s.inHospital && !s.onRoad && !s.finished && s.deadTimer <= 0;
+      if (bm.cryBadge) {
+        bm.cryBadge.visible = isCryingInHosp;
+        if (isCryingInHosp) {
+          bm.cryBadge.position.y = 1.48 + Math.abs(Math.sin(elapsed * 9 + s.phase)) * 0.25;
+        }
       }
       bm.shield.visible = s.shieldTimer > 0;
     }

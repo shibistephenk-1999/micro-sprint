@@ -78,6 +78,57 @@ const BioAudio = {
     this.tone(310, 0.24, "sawtooth", 0.09, 0.98);
     this.tone(392, 0.24, "sawtooth", 0.08, 0.98);
   },
+  // Cartoon dramatic maternity delivery "AAAAAHHH!!" scream (formant-filtered Web Audio)
+  birthScream() {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const dur = 1.05;
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    const f1 = this.ctx.createBiquadFilter();
+    const f2 = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    // High female vocal pitch contour ("aaAAAaahhh!!")
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.22);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.72);
+    osc.frequency.exponentialRampToValueAtTime(560, now + dur);
+
+    // Rich harmonic body
+    osc2.type = "triangle";
+    osc2.frequency.setValueAtTime(1040, now);
+    osc2.frequency.exponentialRampToValueAtTime(1840, now + 0.22);
+    osc2.frequency.exponentialRampToValueAtTime(1120, now + dur);
+
+    // Dramatic vocal vibrato
+    lfo.type = "sine";
+    lfo.frequency.setValueAtTime(7.5, now);
+    lfoGain.gain.setValueAtTime(24, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    // Open "AAAH" vocal formants (~950Hz + ~1650Hz)
+    f1.type = "bandpass"; f1.Q.setValueAtTime(2.6, now); f1.frequency.setValueAtTime(980, now);
+    f2.type = "peaking"; f2.Q.setValueAtTime(3.0, now); f2.frequency.setValueAtTime(1750, now); f2.gain.setValueAtTime(7, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.08);
+    gain.gain.setValueAtTime(0.14, now + 0.68);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(f1);
+    osc2.connect(f1);
+    f1.connect(f2);
+    f2.connect(gain);
+    gain.connect(this.ctx.destination);
+
+    osc.start(now); osc2.start(now); lfo.start(now);
+    osc.stop(now + dur + 0.03); osc2.stop(now + dur + 0.03); lfo.stop(now + dur + 0.03);
+  },
   // Formant-filtered cartoon newborn "WAAAAH! WAAAAH!" cry (zero external MP3s!)
   babyCry(intense = false) {
     if (this.muted || !this.ctx) return;
@@ -97,20 +148,20 @@ const BioAudio = {
 
       // Classic quivering baby vibrato
       lfo.type = "sine";
-      lfo.frequency.setValueAtTime(intense ? 8.5 : 6.2, now);
-      lfoGain.gain.setValueAtTime(intense ? 26 : 18, now);
+      lfo.frequency.setValueAtTime(intense ? 8.5 : 6.4, now);
+      lfoGain.gain.setValueAtTime(intense ? 26 : 19, now);
       lfo.connect(lfoGain);
       lfoGain.connect(osc.frequency);
 
       // Vowel "WAAAH" mouth-formant bandpass filter sweep
       formant.type = "bandpass";
       formant.Q.setValueAtTime(3.2, now);
-      formant.frequency.setValueAtTime(850, now);
+      formant.frequency.setValueAtTime(860, now);
       formant.frequency.exponentialRampToValueAtTime(1650, now + dur * 0.3);
       formant.frequency.exponentialRampToValueAtTime(1020, now + dur);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(vol, now + 0.06);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.05);
       gain.gain.setValueAtTime(vol * 0.92, now + dur * 0.65);
       gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
@@ -123,9 +174,9 @@ const BioAudio = {
       osc.stop(now + dur + 0.02);
       lfo.stop(now + dur + 0.02);
     };
-    const pitch = (intense ? 650 : 575) + (Math.random() - 0.5) * 55;
-    playWail(0, pitch, intense ? 0.52 : 0.46, intense ? 0.14 : 0.11);
-    playWail(intense ? 0.56 : 0.52, pitch * 0.96, intense ? 0.48 : 0.4, intense ? 0.12 : 0.09);
+    const pitch = (intense ? 655 : 585) + (Math.random() - 0.5) * 60;
+    playWail(0, pitch, intense ? 0.5 : 0.44, intense ? 0.14 : 0.105);
+    playWail(intense ? 0.54 : 0.48, pitch * 0.95, intense ? 0.46 : 0.38, intense ? 0.12 : 0.09);
   },
   levelUp() {
     [440, 554, 659, 880, 1108].forEach((f, i) => setTimeout(() => this.tone(f, 0.2, "triangle", 0.09, 1.05), i * 65));
