@@ -37,23 +37,70 @@
     <main class="stage">
       <canvas id="canvas" width="960" height="540"></canvas>
 
-      <!-- Big 3-2-1-GO Countdown + Pre-Race Quick Controls Briefing -->
+      <!-- Fancy 10-Second Pre-Race Briefing & Countdown -->
       <div class="countdown hidden" id="countdown-banner">
-        <div class="countdown-num" id="countdown-num">3</div>
-        <div class="pre-race-strip">
-          <div class="strip-col">
-            <span class="strip-hdr">CONTROLS</span>
-            <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Steer · <kbd>Space</kbd> / <kbd>Shift</kbd> Tail Boost</span>
+        <div class="briefing-card">
+          <div class="briefing-top">
+            <div class="briefing-title">
+              <span class="briefing-eyebrow">GET READY TO RACE TO THE EGG 🥚</span>
+              <h2>Pre-Race Briefing</h2>
+            </div>
+            <div class="countdown-ring">
+              <span class="countdown-num" id="countdown-num">10</span>
+              <span class="countdown-unit" id="countdown-unit">SEC</span>
+            </div>
           </div>
-          <div class="strip-sep"></div>
-          <div class="strip-col">
-            <span class="strip-hdr c-cyan">GRAB &amp; RIDE</span>
-            <span><b class="c-cyan">» Rings</b> · <b class="c-gold">+ ATP</b> · <b class="c-green">S Shield</b> · <b class="c-pink">⚡ Turbo</b></span>
+
+          <div class="countdown-bar-track">
+            <div class="countdown-bar-fill" id="countdown-bar"></div>
           </div>
-          <div class="strip-sep"></div>
-          <div class="strip-col">
-            <span class="strip-hdr c-warn">AVOID</span>
-            <span><b class="c-lime">● Green Mucus</b> (slows) · <b class="c-warn">✸ Pink WBCs</b> (knockback)</span>
+
+          <div class="briefing-grid">
+            <div class="b-panel b-controls">
+              <div class="b-hdr">🎮 CONTROLS</div>
+              <div class="key-visual">
+                <div class="key-pad">
+                  <div class="key-row"><kbd class="k-big">W</kbd></div>
+                  <div class="key-row"><kbd class="k-big">A</kbd><kbd class="k-big">S</kbd><kbd class="k-big">D</kbd></div>
+                </div>
+                <span class="key-or">or</span>
+                <div class="key-pad">
+                  <div class="key-row"><kbd class="k-big">↑</kbd></div>
+                  <div class="key-row"><kbd class="k-big">←</kbd><kbd class="k-big">↓</kbd><kbd class="k-big">→</kbd></div>
+                </div>
+              </div>
+              <div class="b-caption">Steer freely up, down, forward &amp; brake</div>
+              <div class="boost-key-row">
+                <kbd class="k-wide">SPACE</kbd> <span class="key-or">/</span> <kbd class="k-wide">SHIFT</kbd>
+                <span><b>Tail Boost</b> (uses ATP)</span>
+              </div>
+            </div>
+
+            <div class="b-panel b-grab">
+              <div class="b-hdr c-green">✨ GRAB &amp; RIDE</div>
+              <div class="item-list">
+                <div class="item-row"><span class="ico ico-cyan">»</span><div><b>Slipstream Rings &amp; Currents</b><small>Big speed burst forward</small></div></div>
+                <div class="item-row"><span class="ico ico-gold">+</span><div><b>ATP Energy Orbs</b><small>Refills your boost bar</small></div></div>
+                <div class="item-row"><span class="ico ico-green">S</span><div><b>Enzyme Shield</b><small>Blocks 1 hit &amp; ignores mucus</small></div></div>
+                <div class="item-row"><span class="ico ico-pink">⚡</span><div><b>Turbo Surge</b><small>Super speed + phase through hazards</small></div></div>
+              </div>
+            </div>
+
+            <div class="b-panel b-avoid">
+              <div class="b-hdr c-warn">⚠️ AVOID THESE</div>
+              <div class="item-list">
+                <div class="item-row"><span class="ico ico-lime">●</span><div><b>Green Mucus Blobs</b><small>Sticky gel — slows you way down</small></div></div>
+                <div class="item-row"><span class="ico ico-warn">✸</span><div><b>Pink White Blood Cells</b><small>Patrolling hazards — knock you back!</small></div></div>
+              </div>
+              <div class="pro-tip">
+                💨 <b>Pro Tip:</b> Swim closely behind any rival to <b>Draft</b> for +12% free speed!
+              </div>
+            </div>
+          </div>
+
+          <div class="briefing-footer">
+            <span class="shortcut-hint"><kbd>F</kbd> Fullscreen · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</span>
+            <button class="btn-skip hidden" id="btn-skip-cd" type="button">Skip Wait — Start Now →</button>
           </div>
         </div>
       </div>

@@ -48,6 +48,9 @@
     stamina: document.getElementById("stamina-p1"),
     countdown: document.getElementById("countdown-banner"),
     countdownNum: document.getElementById("countdown-num"),
+    countdownUnit: document.getElementById("countdown-unit"),
+    countdownBar: document.getElementById("countdown-bar"),
+    btnSkipCd: document.getElementById("btn-skip-cd"),
     start: document.getElementById("overlay-start"),
     guide: document.getElementById("overlay-guide"),
     lobby: document.getElementById("overlay-lobby"),
@@ -108,7 +111,8 @@
   let prevCamX = 0;
   let elapsed = 0;
   let countdownLeft = 0;
-  let lastBeepInt = 4;
+  let countdownTotal = 10.0;
+  let lastBeepInt = 11;
   let shakeMag = 0;
   let lastTs = 0;
   let lastRenderTs = 0;
@@ -179,8 +183,9 @@
     physicsAccum = 0;
     elapsed = 0;
     shakeMag = 0;
-    countdownLeft = 3.0;
-    lastBeepInt = 4;
+    countdownTotal = 10.0;
+    countdownLeft = countdownTotal;
+    lastBeepInt = 11;
 
     const myId = MicroNet.getId() || "local";
     const humanList = multiplayer
@@ -224,7 +229,11 @@
     ui.lobby.classList.add("hidden");
     ui.end.classList.add("hidden");
     ui.countdown.classList.remove("hidden");
-    ui.countdownNum.textContent = "3";
+    ui.countdownNum.textContent = "10";
+    ui.countdownUnit.textContent = "SEC";
+    ui.countdownBar.style.width = "100%";
+    // Allow instant skip in Solo mode (in Multiplayer everyone stays synced for the full 10s!)
+    ui.btnSkipCd.classList.toggle("hidden", multiplayer);
     BioAudio.init();
   }
 
@@ -337,20 +346,26 @@
   function update(dt) {
     if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - 26 * dt);
 
-    // Countdown before launch
+    // 10-second Pre-Race Briefing Countdown before launch
     if (state === "countdown") {
       countdownLeft -= dt;
+      const pct = Math.max(0, Math.min(100, (countdownLeft / countdownTotal) * 100));
+      ui.countdownBar.style.width = `${pct.toFixed(1)}%`;
       const ceilVal = Math.ceil(countdownLeft);
       if (ceilVal < lastBeepInt && ceilVal >= 1) {
         lastBeepInt = ceilVal;
         ui.countdownNum.textContent = String(ceilVal);
-        BioAudio.beep(false);
+        if (ceilVal <= 3) BioAudio.beep(false);
       }
       if (countdownLeft <= 0) {
         state = "playing";
         ui.countdownNum.textContent = "GO!";
+        ui.countdownUnit.textContent = "RACE";
+        ui.countdownBar.style.width = "0%";
         BioAudio.beep(true);
-        setTimeout(() => ui.countdown.classList.add("hidden"), 550);
+        setTimeout(() => {
+          if (state === "playing") ui.countdown.classList.add("hidden");
+        }, 420);
       }
       return;
     }
@@ -827,10 +842,11 @@
   }
 
   document.getElementById("btn-solo").onclick = () => {
-    if (!seenGuide) {
-      openGuide(true);
-    } else {
-      startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+    startMatch({ multiplayer: false, seed: Math.floor(Math.random() * 999999), trackLength: 9600, aiFill: true, roster: [] });
+  };
+  ui.btnSkipCd.onclick = () => {
+    if (!isMultiplayer && state === "countdown") {
+      countdownLeft = 0.01;
     }
   };
   document.getElementById("btn-menu-guide").onclick = () => openGuide(false);

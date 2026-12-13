@@ -236,7 +236,7 @@ class Room:
         self.phase = "racing"
         self.seed = random.randint(1000, 9999999)
         self.results = []
-        self.start_ts = time.monotonic() + 3.2  # 3-2-1 countdown
+        self.start_ts = time.monotonic() + 10.2  # 10-second pre-race briefing countdown
         for c in self.clients.values():
             c.finished = False
             c.finish_time = None
@@ -247,7 +247,7 @@ class Room:
             "seed": self.seed,
             "trackLength": self.track_length,
             "aiFill": self.ai_fill,
-            "countdown": 3.0,
+            "countdown": 10.0,
             "players": self.roster(),
         })
         if self.broadcast_task and not self.broadcast_task.done():
